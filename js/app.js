@@ -127,6 +127,7 @@
   function top() { return stack[stack.length - 1]; }
 
   function show(entry, restoreFocus) {
+    MF.preview.stop();
     var screenName = SCREEN_FOR[entry.route];
     Array.prototype.forEach.call(document.querySelectorAll('.screen'), function (s) {
       s.classList.toggle('active', s.id === 'screen-' + screenName);
@@ -765,6 +766,8 @@
         root.innerHTML = '';
         if (d.backdrop_path) $('details-bg').style.backgroundImage = 'url("' + MF.tmdb.img(d.backdrop_path, 'w1280') + '")';
         $('details-bg').classList.add('show');
+        var screenEl = $('screen-details');
+        MF.preview.show(screenEl, d, { className: 'details-preview', before: screenEl.querySelector('.details-shade'), delay: 1200 });
         root.offsetWidth;
         root.classList.add('reveal');
 
@@ -1297,6 +1300,11 @@
     $('set-stream-type').appendChild(MF.iconEl('cycle'));
   }
 
+  function renderPreviews() {
+    $('set-previews').textContent = (MF.settings.previews !== false ? 'On' : 'Off') + '  ';
+    $('set-previews').appendChild(MF.iconEl('cycle'));
+  }
+
   function renderAutoplay() {
     $('set-autoplay').textContent = (pendingAutoplay ? 'On' : 'Off') + '  ';
     $('set-autoplay').appendChild(MF.iconEl('cycle'));
@@ -1310,6 +1318,7 @@
       showServer();
       pendingAutoplay = MF.settings.autoplayNext !== false;
       renderAutoplay();
+      renderPreviews();
       $('settings-note').textContent = MF.settings.tmdbKey
         ? 'Metadata comes from TMDB. Videos play only from the media server you configure.'
         : 'Start by adding your TMDB key. Videos play only from the media server you configure.';
@@ -1387,6 +1396,12 @@
     }
     $('set-server-earlier').addEventListener('click', function () { moveServer(-1); });
     $('set-server-later').addEventListener('click', function () { moveServer(1); });
+    // Applies at once, so it does not depend on pressing Save.
+    $('set-previews').addEventListener('click', function () {
+      MF.store.saveSettings({ previews: MF.settings.previews === false });
+      if (MF.settings.previews === false) MF.preview.stop();
+      renderPreviews();
+    });
     $('set-save').addEventListener('click', function () {
       applySettings();
       ui.toast('Settings saved');
@@ -1495,6 +1510,7 @@
     rowsEl.addEventListener('scroll', function () {
       var y = rowsEl.scrollTop;
       heroInfo.style.opacity = Math.max(0, 1 - y / 260);
+      if (y > 200 && MF.preview) MF.preview.stop();
       heroInfo.style.transform = 'translateY(' + (-Math.min(y, 400) * 0.5) + 'px)';
       document.body.classList.toggle('scrolled', y > 200);
     });

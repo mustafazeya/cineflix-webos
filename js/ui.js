@@ -355,6 +355,8 @@
       if (MF.server.has(item.media_type, item.id) === true) meta.push('Available to play');
       setMeta(document.getElementById('hero-meta'), rating(item), meta);
       document.getElementById('hero-desc').textContent = item.overview || '';
+      var hero = document.getElementById('hero');
+      MF.preview.show(hero, item, { className: 'hero-preview', before: hero.querySelector('.hero-shade'), delay: 1800 });
     }, 140);
   }
 

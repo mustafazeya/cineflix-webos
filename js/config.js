@@ -25,5 +25,7 @@ window.MF_DEFAULTS = {
   serverToken: '',
   refreshMinutes: 60,
   // Play the next episode on its own after a 10 second countdown. Kept per device, never synced.
-  autoplayNext: true
+  autoplayNext: true,
+  // Play a short muted clip of the trailer behind the Home hero and the details page. Kept per device, never synced.
+  previews: true
 };

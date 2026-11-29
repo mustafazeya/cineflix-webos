@@ -143,6 +143,11 @@
       });
     },
 
+    // YouTube clips of a title (trailers, teasers). English ones are included when the chosen language has none.
+    videos: function (type, id) {
+      return request('/' + type + '/' + id + '/videos', { include_video_language: (MF.settings.language || 'en').slice(0, 2) + ',en,null' });
+    },
+
     // Just the certification of a title, for checking kid-safety without loading the whole details page.
     safety: function (type, id) {
       return request('/' + type + '/' + id, { append_to_response: type === 'movie' ? 'release_dates' : 'content_ratings' });

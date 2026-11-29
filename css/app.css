@@ -1263,3 +1263,13 @@ body.kids-mode .tab[data-route="settings"] { display: none; }
 .dialog-actions.stack { display: flex; flex-direction: column; }
 .dialog-actions.stack .btn { justify-content: center; margin: 0 0 14px; }
 .dialog-actions.stack .btn:last-child { margin-bottom: 0; }
+
+/* -- Preview clips (see js/preview.js) ------------- */
+
+.preview-box { position: absolute; overflow: hidden; background: #000; opacity: 0; transition: opacity 1s ease; pointer-events: none; }
+.preview-box.on { opacity: 1; }
+/* The frame is drawn a little larger than its box, so the player's own title strip falls outside the picture. */
+.preview-box iframe { position: absolute; top: -9%; left: -9%; width: 118%; height: 118%; border: 0; pointer-events: none; }
+.hero-preview { top: 0; right: 0; width: 1560px; height: 878px; }
+body.scrolled .hero-preview { display: none; }
+.details-preview { top: 0; left: 0; width: 1920px; height: 1080px; }
