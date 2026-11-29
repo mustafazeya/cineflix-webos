@@ -1253,30 +1253,11 @@ body.kids-mode .tab[data-route="settings"] { display: none; }
 /* The frame is drawn a little larger than its box, so the player's own title strip falls outside the picture. */
 .preview-box iframe { position: absolute; top: -9%; left: -9%; width: 118%; height: 118%; border: 0; pointer-events: none; }
 .hero-preview { top: 0; right: 0; width: 1560px; height: 878px; }
-body.scrolled .hero-preview { display: none; }
 .details-preview { top: 0; left: 0; width: 1920px; height: 1080px; }
-
-/* -- Skip intro / recap (bottom right over the video, above the next-episode card position) ---- */
-
-.skip-btn {
-  position: absolute;
-  right: var(--pad);
-  bottom: 130px;
-  z-index: 6;
-  display: flex;
-  align-items: center;
-  height: 68px;
-  padding: 0 30px;
-  border-radius: 8px;
-  border: 2px solid rgba(255, 255, 255, .75);
-  background: rgba(20, 20, 20, .8);
-  color: #fff;
-  font-size: 26px;
-  font-weight: 700;
-  transition: bottom .3s, background .15s, color .15s;
-}
-.skip-btn:hover { background: #fff; color: #000; }
-.skip-key { margin-left: 22px; padding-left: 22px; border-left: 2px solid rgba(255, 255, 255, .35); font-size: 17px; letter-spacing: .12em; color: var(--text2); display: flex; align-items: center; }
-.skip-btn:hover .skip-key { color: #333; border-color: rgba(0, 0, 0, .3); }
-.player-ui.visible ~ .skip-btn { bottom: 310px; }
-.hint-dot.hint-blue { background: #4dabf7; }
+/* The one player sits behind every screen: while its clip plays the still pictures give way to it. */
+.preview-engine { position: fixed; z-index: 0; }
+.preview-engine:not(.hero-preview):not(.details-preview) { top: 0; right: 0; width: 1560px; height: 878px; }
+body.previewing .hero-bg.show { opacity: 0; }
+body.previewing .details-bg.show { opacity: 0; }
+body.scrolled .preview-engine { display: none; }
+body.scrolled .hero-preview { display: none; }

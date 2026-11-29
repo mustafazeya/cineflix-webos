@@ -265,7 +265,8 @@
     return best;
   }
 
-  // The page has keyboard focus, so the yellow remote key (subtitles) is picked up from inside its document.
+  // The page has keyboard focus, so the coloured remote keys (Yellow subtitles, Green play/pause, Blue skip) are picked up from
+  // inside its document. A key only reaches the document that has focus, so every frame inside the page is hooked as well.
   function hookKeys(doc) {
     if (doc.__cfKeys) return;
     doc.__cfKeys = true;
@@ -273,7 +274,7 @@
       if (!state || state.mode !== 'page') return;
       if (e.keyCode === KEY.YELLOW && subsOn()) {
         e.preventDefault();
-        MF.subs.openPanel();
+        MF.subs.togglePanel();
       } else if (e.keyCode === KEY.GREEN) {
         e.preventDefault();
         toggleAny();
@@ -360,6 +361,7 @@
     if (!win || level > 3) return;
     try {
       if (win.open !== noPopup) win.open = noPopup;
+      hookKeys(win.document);
       var frames = win.document.querySelectorAll('iframe, frame');
       Array.prototype.forEach.call(frames, function (fr) {
         var inner = null;
@@ -515,7 +517,6 @@
 
   function onPageKey(code) {
     if (code === KEY.STOP) { leave(); return true; }
-    if (code === KEY.YELLOW && subsOn()) { MF.subs.openPanel(); return true; }
     // Focus came back to the app (e.g. pointer click): return it to the page, then forward this key.
     setTimeout(focusPage, 0);
     if (!KEY_NAMES[code]) return false;
@@ -836,6 +837,8 @@
 
   function onKey(e, code) {
     if (!state) return false;
+    // Yellow opens the subtitle panel and closes it again.
+    if (code === KEY.YELLOW && subsOn()) { MF.subs.togglePanel(); return true; }
     if (MF.subs && MF.subs.uiOpen()) return false;
     if ((code === KEY.CH_UP || code === KEY.MEDIA_NEXT) && state.hasNext) {
       if (nextAvailable()) playNext();

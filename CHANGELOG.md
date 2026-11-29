@@ -6,6 +6,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Preview clips: one YouTube player is kept loaded behind the screens and is handed the next title, so a clip starts about a second after you settle on a title (it used to load a new player each time). The clip replaces the still picture behind the same shade and text, and the hero waits half a second instead of two. Needs the updated trailer page; with an older copy of it the previous way is used
 - Skip Intro and Skip Recap: a button at the bottom right while the video is inside a known intro or recap (timestamps from TheIntroDB, public, for TMDB titles), in the TV's own player and in player pages. Press OK on it with the pointer, or the Blue key
 - Green key: play or pause, in every player (also inside player pages and trailers). The Blue key skips the intro or recap, Yellow still opens subtitles
 - Server fallback: when the server in use cannot play a title (error, not found, refused stream), the next server in the priority order is tried for that playback and the player says "Switched to Garage". The server chosen in Settings stays
@@ -26,6 +27,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Voice search: a mic button next to the Search field. It clears the field and opens the TV keyboard, whose voice key dictates into it, and the search runs when the words arrive
 
 ### Fixed
+- Yellow now opens the subtitle panel and closes it again (it only opened it before, in the player and in player pages)
+- Green and the other coloured keys now work while the focus is inside a frame within a player page (a key only reaches the frame that has focus, so every frame in the page is now watched)
+- The subtitle panel's note for pages whose video the app cannot see is now plain language instead of mentioning a bridge script
 - Removed the on-screen CC button over player pages: some servers draw their own controls in that corner and it was hidden behind them. Press Yellow on the remote for subtitles
 - "Stream server error (403)" when switching to a server that refuses the app's own pre-check (servers that guard against hot-linking, which is what a TV's script request looks like): such a server is now opened as a web page, where it answers itself. A new server starts with the stream type of the one in use
 - Switching the active server could be undone by another device when this TV's clock was off: versions of the shared server list now come from the sync server's clock, and an edit made here that is not sent yet always wins

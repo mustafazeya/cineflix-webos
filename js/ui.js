@@ -356,7 +356,7 @@
       setMeta(document.getElementById('hero-meta'), rating(item), meta);
       document.getElementById('hero-desc').textContent = item.overview || '';
       var hero = document.getElementById('hero');
-      MF.preview.show(hero, item, { className: 'hero-preview', before: hero.querySelector('.hero-shade'), delay: 1800 });
+      MF.preview.show(hero, item, { kind: 'hero', className: 'hero-preview', before: hero.querySelector('.hero-shade'), delay: 600 });
     }, 140);
   }
 

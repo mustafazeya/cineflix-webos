@@ -503,7 +503,7 @@
       box.appendChild(controls);
     }
     if (ctx && ctx.mode === 'page' && !bridge.seen) {
-      box.appendChild(el('div', 'subs-note', 'CineFlix could not read this page\'s video time, so it cannot keep subtitles in step with pause and seeking. If your page has no video element CineFlix can reach, add the one-line makeflix-page-bridge.js to it (see README).'));
+      box.appendChild(el('div', 'subs-note', 'Subtitles only show while CineFlix can see this page\'s video, and it cannot right now. Start the video first. If this stays, the page is hiding its video from the app and subtitles will not follow it.'));
     }
 
     var list = el('div', 'subs-list scroller');
@@ -583,6 +583,10 @@
     runSearch();
   }
 
+  function togglePanel() {
+    if (panelOpen) closePanel(true); else openPanel();
+  }
+
   function closePanel(refocus) {
     if (!panelOpen) return;
     panelOpen = false;
@@ -609,6 +613,7 @@
       runSearch();
     },
     openPanel: openPanel,
+    togglePanel: togglePanel,
 
     // Back key: first press in page mode opens the menu; with the menu open, Back closes the player.
     // Back closes the subtitle panel if it is open; otherwise the router handles it.

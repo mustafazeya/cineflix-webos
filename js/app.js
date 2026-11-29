@@ -767,7 +767,7 @@
         if (d.backdrop_path) $('details-bg').style.backgroundImage = 'url("' + MF.tmdb.img(d.backdrop_path, 'w1280') + '")';
         $('details-bg').classList.add('show');
         var screenEl = $('screen-details');
-        MF.preview.show(screenEl, d, { className: 'details-preview', before: screenEl.querySelector('.details-shade'), delay: 1200 });
+        MF.preview.show(screenEl, d, { kind: 'details', className: 'details-preview', before: screenEl.querySelector('.details-shade'), delay: 400 });
         root.offsetWidth;
         root.classList.add('reveal');
 
@@ -1531,6 +1531,8 @@
     setTimeout(start, 1500);
     // Once Home has had time to load: fetch the list of popular titles that makes misspelt searches work.
     setTimeout(MF.tmdb.warmTitles, 45000);
+    // The preview player loads now, behind the splash and Home, so the first clip starts at once.
+    MF.preview.warm();
   }
 
   // Marks screens for a rebuild after the data behind them changed. full = a different profile or account; otherwise only Continue Watching.
