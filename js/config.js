@@ -11,6 +11,8 @@ window.MF_DEFAULTS = {
   // Optional: videos are played from {streamBase}/movie/{tmdbId} and {streamBase}/tv/{tmdbId}/{season}/{episode}.
   // Each URL must return the video itself (MP4 or HLS .m3u8).
   streamBase: '',
+  // Added after the title part of the stream address: {streamBase}/movie/{tmdbId}{streamSuffix}.
+  streamSuffix: '',
   // What the Stream URL returns: 'auto' (detect), 'page' (a web page with its own player) or 'video' (MP4/HLS).
   streamType: 'auto',
   // Public https page that wraps YouTube trailers (see trailer-page/). Avoids YouTube error 153 on the TV.

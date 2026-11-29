@@ -196,11 +196,49 @@
       info.lastSync = Date.now();
       info.error = '';
       if (n && MF.sync.onRemoteChange) MF.sync.onRemoteChange(n);
+      pullServers();
       return n;
     }, function (e) {
       if (e.status !== 401) info.error = e.status === 0 ? 'Offline' : e.message;
       throw e;
     });
+  }
+
+  // ---- Media servers (one list per account, shared by every profile and device; the newest edit wins) ----
+
+  var pushServersTimer = null;
+
+  // The version of the list is the server's own time, never this device's clock (a TV's clock can be wrong).
+  // "serversDirty" marks an edit made here that has not been sent yet: it wins over what the account has.
+  function pullServers() {
+    if (!signedIn() || !MF.sync.serversDoc) return Promise.resolve();
+    return guard(api('GET', '/v1/me/servers')).then(function (res) {
+      var remote = res.servers;
+      if (MF.settings.serversDirty) return pushServersNow();
+      if (remote && remote.updatedAt > (MF.settings.serversAt || 0)) {
+        if (MF.sync.onServers) MF.sync.onServers(remote);
+      } else if (!remote && MF.sync.hasCustomServers()) {
+        return pushServersNow();
+      }
+    }).catch(function () { /* servers sync again with the next pull */ });
+  }
+
+  function pushServersNow() {
+    var doc = MF.sync.serversDoc();
+    var sent = JSON.stringify(doc.list) + doc.active;
+    return guard(api('PUT', '/v1/me/servers', doc)).then(function (res) {
+      if (!res.servers) return;
+      // An edit made while this was on its way stays marked, and goes out with the next pull.
+      var now = MF.sync.serversDoc();
+      MF.store.saveSettings({ serversAt: res.servers.updatedAt, serversDirty: sent !== JSON.stringify(now.list) + now.active });
+    });
+  }
+
+  // Edits are sent a moment later, so a burst of changes is one request.
+  function pushServers() {
+    if (!signedIn() || !MF.sync.serversDoc) return;
+    clearTimeout(pushServersTimer);
+    pushServersTimer = setTimeout(function () { pushServersNow().catch(function () { /* retried with the next pull */ }); }, 1500);
   }
 
   function syncNow() {
@@ -350,6 +388,8 @@
     profiles: profiles,
     selectProfile: selectProfile,
     syncNow: syncNow,
+    pushServers: pushServers,
+    pullServers: pullServers,
     flush: flush,
     pull: pull,
     guestChanges: guestChanges,

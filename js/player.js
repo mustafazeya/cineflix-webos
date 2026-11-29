@@ -102,6 +102,19 @@
     }
   }
 
+  // The server in use could not play this title: try the next one in the priority order (titles from the catalog only).
+  function otherServer() {
+    if (!state || state.custom || state.mega || !state.opts || !MF.server.nextFallback) return false;
+    var tried = state.tried || [MF.server.currentId()];
+    var next = MF.server.nextFallback(tried);
+    if (!next) return false;
+    var again = Object.assign({}, state.opts, { tried: tried.concat(next.id), resume: video.currentTime || state.pendingSeek || state.resume || 0 });
+    MF.server.useFallback(next);
+    MF.ui.toast('Switched to ' + next.name, 3500);
+    MF.player.open(again);
+    return true;
+  }
+
   function failover() {
     if (!state) return;
     var current = state.sources[state.srcIndex];
@@ -117,7 +130,7 @@
       setSource(next, video.currentTime || state.pendingSeek);
     } else if (state.pageFallback) {
       openPage(state.pageFallback, video.currentTime || state.pendingSeek || state.resume || 0);
-    } else {
+    } else if (!otherServer()) {
       showError('Playback failed. The stream may be unavailable or in an unsupported format.');
     }
   }
@@ -980,6 +993,8 @@
       if (state) { save(true); destroyHls(); resetPage(); video.pause(); }
       hideCard();
       state = Object.assign({ srcIndex: 0, subIndex: -1, sources: [], subtitles: [], nc: {} }, opts);
+      state.opts = opts;
+      state.tried = opts.tried;
       state.hasNext = typeof opts.next === 'function';
       // A saved link or MEGA file continues where it stopped, unless it is played from the start on purpose.
       var saved = state.custom && state.resumeKey && !opts.resume ? MF.store.getResume(state.resumeKey) : null;
@@ -1005,20 +1020,26 @@
       found.then(function (data) {
         if (state !== mine) return;
         if (data.page) { openPage(data.page, state.resume); return; }
-        if (!data.sources.length) { showError(opts.custom ? 'This link has no video to play.' : 'Your media server has no stream for this title.'); return; }
+        if (!data.sources.length) {
+          if (otherServer()) return;
+          showError(opts.custom ? 'This link has no video to play.' : 'Your media server has no stream for this title.');
+          return;
+        }
         state.pageFallback = data.pageFallback || null;
         state.sources = data.sources;
         state.subtitles = data.subtitles;
         setupSubtitles(data.subtitles);
         setSource(0, state.resume);
       }, function (err) {
-        if (state === mine) showError(err.message);
+        if (state !== mine) return;
+        if (!otherServer()) showError(err.message);
       });
     },
 
     close: function () {
       save(true);
       state = null;
+      MF.server.endFallback();
       hideCard();
       resetPage();
       if (MF.subs) MF.subs.onPlayerClose();

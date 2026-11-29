@@ -15,6 +15,12 @@
   }
 
   // Catalog comes from the catalog server if set, otherwise from the stream server.
+  // Text added after the title part of the stream address, e.g. "?server=2" or "/hindi".
+  function streamSuffix() {
+    var s = String(MF.settings.streamSuffix || '').trim();
+    return s;
+  }
+
   function catalogBase() {
     return base() || streamBase();
   }
@@ -89,12 +95,15 @@
     if (MF.settings.serverToken && originOf(url) && [originOf(base()), originOf(streamBase())].indexOf(originOf(url)) >= 0) {
       headers.Authorization = 'Bearer ' + MF.settings.serverToken;
     }
+    var done = function (kind) { if (ctrl) ctrl.abort(); return kind; };
     return fetch(url, { headers: headers, signal: ctrl ? ctrl.signal : undefined }).then(function (res) {
       if (res.status === 404) throw new Error('Not available on your stream server (404).');
+      // The check comes from the app's own script, which servers that guard against hot-linking refuse. The player page
+      // itself loads fine, so open it as a page and let the server answer there.
+      if (res.status === 403) return done('page');
       if (!res.ok) throw new Error('Stream server error (' + res.status + ').');
       var ct = (res.headers.get('content-type') || '').toLowerCase();
       var finalUrl = res.url || url;
-      var done = function (kind) { if (ctrl) ctrl.abort(); return kind; };
       if (/mpegurl/.test(ct) || /\.m3u8(\?|$)/i.test(finalUrl)) return done('hls');
       if (/^video\/|^audio\/|octet-stream|mp2t/.test(ct)) return done('mp4');
       if (/text\/html|xhtml/.test(ct)) return done('page');
@@ -107,6 +116,9 @@
       return guess;
     });
   }
+
+  var savedActive = null;
+  var fallbackId = '';
 
   MF.server = {
     enabled: function () { return !!base() || !!streamBase(); },
@@ -175,7 +187,7 @@
       if (streamBase()) {
         var url = streamBase() + (type === 'tv'
           ? '/tv/' + id + '/' + season + '/' + episode
-          : '/movie/' + id);
+          : '/movie/' + id) + streamSuffix();
         var full = withToken(url);
         var mode = MF.settings.streamType || 'auto';
         if (mode === 'page') return Promise.resolve({ page: full, sources: [], subtitles: [] });
@@ -209,6 +221,39 @@
 
     reset: function () {
       catalogState = { at: 0, loaded: false, keys: null, items: [], promise: null };
+    },
+
+    // ---- Falling back to the next server ----
+    // The saved servers are in priority order. When the one in use cannot play a title, the next one that is set up is tried.
+    // The switch is for this playback only (kept in memory, never saved): the server in Settings stays the one you chose.
+    // The server in use right now: the one chosen in Settings, or the one a fallback switched to.
+    currentId: function () { return fallbackId || MF.settings.activeServer || ''; },
+
+    nextFallback: function (tried) {
+      var list = Array.isArray(MF.settings.servers) ? MF.settings.servers : [];
+      for (var i = 0; i < list.length; i++) {
+        if ((tried || []).indexOf(list[i].id) < 0 && (list[i].streamBase || list[i].serverBase)) return list[i];
+      }
+      return null;
+    },
+
+    useFallback: function (s) {
+      fallbackId = s.id;
+      if (!savedActive) {
+        savedActive = { streamBase: MF.settings.streamBase, streamSuffix: MF.settings.streamSuffix, serverBase: MF.settings.serverBase,
+          serverToken: MF.settings.serverToken, streamType: MF.settings.streamType };
+      }
+      Object.assign(MF.settings, { streamBase: s.streamBase || '', streamSuffix: s.streamSuffix || '', serverBase: s.serverBase || '',
+        serverToken: s.serverToken || '', streamType: s.streamType || 'auto' });
+      MF.server.reset();
+    },
+
+    endFallback: function () {
+      if (!savedActive) return;
+      Object.assign(MF.settings, savedActive);
+      savedActive = null;
+      fallbackId = '';
+      MF.server.reset();
     }
   };
 })();

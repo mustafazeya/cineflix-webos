@@ -1130,12 +1130,162 @@
     'set-sub-langs': 'subLangs',
     'set-sync-server': 'syncServer',
     'set-stream': 'streamBase',
+    'set-stream-suffix': 'streamSuffix',
     'set-server': 'serverBase',
     'set-server-token': 'serverToken',
     'set-refresh': 'refreshMinutes'
   };
 
   function status(msg) { $('settings-status').textContent = msg; }
+
+  // ---- Several media servers ----
+  // The plain streamBase / serverBase / serverToken / streamType settings always hold the selected server, so the rest
+  // of the app is unchanged. This list keeps every server and which one is selected. It stays on this TV.
+  var pendingServers = [];
+  var pendingActive = '';
+
+  function newServerId() { return 's' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36); }
+
+  function activeServer() {
+    return pendingServers.filter(function (s) { return s.id === pendingActive; })[0] || pendingServers[0];
+  }
+
+  // The saved servers. A TV that only had the single server of earlier versions gets it as the first entry.
+  function savedServers() {
+    var list = (Array.isArray(MF.settings.servers) ? MF.settings.servers : []).map(function (s) { return Object.assign({}, s); });
+    if (!list.length) {
+      list = [{ id: 'main', name: 'My server', streamBase: MF.settings.streamBase || '', streamSuffix: MF.settings.streamSuffix || '', serverBase: MF.settings.serverBase || '',
+        serverToken: MF.settings.serverToken || '', streamType: MF.settings.streamType || 'auto' }];
+    }
+    var active = MF.settings.activeServer;
+    if (!list.some(function (s) { return s.id === active; })) active = list[0].id;
+    return { list: list, active: active };
+  }
+
+  function loadServers() {
+    var saved = savedServers();
+    pendingServers = saved.list;
+    pendingActive = saved.active;
+  }
+
+  // ---- Servers shared through the account (see sync.js). The order of the list is the priority. ----
+  function serversDoc() {
+    var saved = savedServers();
+    return {
+      list: saved.list.map(function (s) {
+        return { id: s.id, name: s.name, streamBase: s.streamBase || '', streamSuffix: s.streamSuffix || '', catalogBase: s.serverBase || '', token: s.serverToken || '', streamType: s.streamType || 'auto' };
+      }),
+      active: saved.active,
+      updatedAt: MF.settings.serversAt || 0
+    };
+  }
+
+  function hasCustomServers() {
+    var d = serversDoc();
+    return (MF.settings.serversAt || 0) > 0 || !!MF.settings.serversDirty || d.list.some(function (s) { return !!s.streamBase || !!s.catalogBase; });
+  }
+
+  // A newer list from another device replaces this one.
+  function applyServersDoc(remote) {
+    var list = remote.list.map(function (s) {
+      return { id: s.id, name: s.name, streamBase: s.streamBase || '', streamSuffix: s.streamSuffix || '', serverBase: s.catalogBase || '', serverToken: s.token || '', streamType: s.streamType || 'auto' };
+    });
+    var act = list.filter(function (s) { return s.id === remote.active; })[0] || list[0];
+    if (!act) return;
+    MF.store.saveSettings({ servers: list, activeServer: act.id, serversAt: remote.updatedAt, serversDirty: false, streamBase: act.streamBase, streamSuffix: act.streamSuffix, serverBase: act.serverBase, serverToken: act.serverToken, streamType: act.streamType });
+    MF.server.reset();
+    Object.keys(browseViews).forEach(function (r) { stale[r] = true; });
+    if (top() && top().route === 'settings') { loadServers(); showServer(); }
+  }
+
+  // The fields on screen belong to the selected server: copy them into its entry.
+  function captureServer() {
+    var s = activeServer();
+    if (!s) return;
+    s.name = $('set-server-name').value.trim() || s.name;
+    s.streamBase = $('set-stream').value.trim();
+    s.streamSuffix = $('set-stream-suffix').value.trim();
+    s.serverBase = $('set-server').value.trim();
+    s.serverToken = $('set-server-token').value.trim();
+    s.streamType = pendingStreamType;
+  }
+
+  function showServer() {
+    var s = activeServer();
+    $('set-server-name').value = s.name || '';
+    $('set-stream').value = s.streamBase || '';
+    $('set-stream-suffix').value = s.streamSuffix || '';
+    $('set-server').value = s.serverBase || '';
+    $('set-server-token').value = s.serverToken || '';
+    pendingStreamType = s.streamType || 'auto';
+    renderStreamType();
+    $('set-server-remove').classList.toggle('hidden', pendingServers.length < 2);
+    $('set-server-earlier').classList.toggle('hidden', pendingServers.length < 2 || pendingServers.indexOf(s) === 0);
+    $('set-server-later').classList.toggle('hidden', pendingServers.length < 2 || pendingServers.indexOf(s) === pendingServers.length - 1);
+    renderServers();
+  }
+
+  var dragId = '';
+  var dragMoved = false;
+
+  function renderServers() {
+    var box = $('server-list');
+    box.textContent = '';
+    pendingServers.forEach(function (s, i) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn focusable' + (s.id === pendingActive ? ' active-server' : '');
+      b.textContent = (i + 1) + '.  ' + s.name;
+      b.setAttribute('data-server', s.id);
+      b.addEventListener('click', function () {
+        if (dragMoved) { dragMoved = false; return; }
+        chooseServer(s.id);
+      });
+      // Drag a server over another with the pointer to change the priority.
+      b.addEventListener('mousedown', function (e) { if (!e.button) { dragId = s.id; dragMoved = false; } });
+      b.addEventListener('mouseenter', function () {
+        if (!dragId || dragId === s.id) return;
+        var from = pendingServers.filter(function (x) { return x.id === dragId; })[0];
+        var to = pendingServers.indexOf(s);
+        pendingServers.splice(pendingServers.indexOf(from), 1);
+        pendingServers.splice(to, 0, from);
+        dragMoved = true;
+        renderServers();
+      });
+      box.appendChild(b);
+    });
+    var add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'btn focusable';
+    add.id = 'server-add';
+    add.textContent = '+ Add server';
+    add.addEventListener('click', function () {
+      captureServer();
+      var n = { id: newServerId(), name: 'Server ' + (pendingServers.length + 1), streamBase: '', streamSuffix: '', serverBase: '', serverToken: '', streamType: pendingStreamType || 'auto' };
+      pendingServers.push(n);
+      chooseServer(n.id, true);
+      MF.nav.focus($('set-server-name'));
+    });
+    box.appendChild(add);
+  }
+
+  // Picking a server takes effect at once, without pressing Save.
+  function chooseServer(id, keepCapture) {
+    if (!keepCapture) captureServer();
+    pendingActive = id;
+    showServer();
+    persistServers();
+    var btn = document.querySelector('#server-list [data-server="' + id + '"]');
+    if (btn && !keepCapture) MF.nav.focus(btn);
+  }
+
+  function persistServers() {
+    var s = activeServer();
+    MF.store.saveSettings({ servers: pendingServers, activeServer: pendingActive, serversDirty: true, streamBase: s.streamBase, streamSuffix: s.streamSuffix || '', serverBase: s.serverBase, serverToken: s.serverToken, streamType: s.streamType });
+    if (MF.sync && MF.sync.pushServers) MF.sync.pushServers();
+    MF.server.reset();
+    Object.keys(browseViews).forEach(function (r) { stale[r] = true; });
+  }
 
   var STREAM_TYPES = [['auto', 'Detect automatically'], ['page', 'Web page with its own player'], ['video', 'Video file / HLS stream']];
   var pendingStreamType = 'auto';
@@ -1156,7 +1306,8 @@
     enter: function () {
       Object.keys(FIELDS).forEach(function (id) { $(id).value = MF.settings[FIELDS[id]] || ''; });
       pendingStreamType = MF.settings.streamType || 'auto';
-      renderStreamType();
+      loadServers();
+      showServer();
       pendingAutoplay = MF.settings.autoplayNext !== false;
       renderAutoplay();
       $('settings-note').textContent = MF.settings.tmdbKey
@@ -1168,6 +1319,7 @@
   };
 
   function readSettingsForm() {
+    captureServer();
     var patch = {};
     Object.keys(FIELDS).forEach(function (id) { patch[FIELDS[id]] = $(id).value.trim(); });
     patch.refreshMinutes = Math.max(5, Number(patch.refreshMinutes) || 60);
@@ -1176,17 +1328,32 @@
     patch.subLangs = (patch.subLangs || '').toUpperCase().replace(/[^A-Z,]+/g, ',').replace(/^,+|,+$/g, '') || 'EN';
     patch.streamType = pendingStreamType;
     patch.autoplayNext = pendingAutoplay;
+    patch.servers = pendingServers;
+    patch.activeServer = pendingActive;
+    // Only a real change makes this TV's list the newest one.
+    var before = JSON.stringify(serversDoc().list) + serversDoc().active;
+    var after = JSON.stringify(pendingServers.map(function (s) {
+      return { id: s.id, name: s.name, streamBase: s.streamBase || '', streamSuffix: s.streamSuffix || '', catalogBase: s.serverBase || '', token: s.serverToken || '', streamType: s.streamType || 'auto' };
+    })) + pendingActive;
+    if (before !== after) patch.serversDirty = true;
     return patch;
   }
 
   function applySettings() {
-    MF.store.saveSettings(readSettingsForm());
+    var patch = readSettingsForm();
+    MF.store.saveSettings(patch);
+    if (patch.serversDirty && MF.sync && MF.sync.pushServers) MF.sync.pushServers();
     MF.tmdb.clearCache();
     MF.server.reset();
     Object.keys(browseViews).forEach(function (r) { stale[r] = true; });
   }
 
   function bindSettings() {
+    document.addEventListener('mouseup', function () {
+      if (!dragId) return;
+      dragId = '';
+      if (dragMoved) { showServer(); persistServers(); }
+    });
     $('set-stream-type').addEventListener('click', function () {
       var i = STREAM_TYPES.map(function (t) { return t[0]; }).indexOf(pendingStreamType);
       pendingStreamType = STREAM_TYPES[(i + 1) % STREAM_TYPES.length][0];
@@ -1198,6 +1365,28 @@
       MF.store.saveSettings({ autoplayNext: pendingAutoplay });
       renderAutoplay();
     });
+    $('set-server-remove').addEventListener('click', function () {
+      if (pendingServers.length < 2) return;
+      pendingServers = pendingServers.filter(function (s) { return s.id !== pendingActive; });
+      pendingActive = pendingServers[0].id;
+      showServer();
+      persistServers();
+      ui.toast('Server removed');
+      MF.nav.focus($('server-list').firstChild);
+    });
+    function moveServer(by) {
+      captureServer();
+      var i = pendingServers.indexOf(activeServer());
+      var j = i + by;
+      if (j < 0 || j >= pendingServers.length) return;
+      var item = pendingServers.splice(i, 1)[0];
+      pendingServers.splice(j, 0, item);
+      showServer();
+      persistServers();
+      MF.nav.focus($(by < 0 ? 'set-server-earlier' : 'set-server-later').classList.contains('hidden') ? $('set-server-name') : $(by < 0 ? 'set-server-earlier' : 'set-server-later'));
+    }
+    $('set-server-earlier').addEventListener('click', function () { moveServer(-1); });
+    $('set-server-later').addEventListener('click', function () { moveServer(1); });
     $('set-save').addEventListener('click', function () {
       applySettings();
       ui.toast('Settings saved');
@@ -1331,6 +1520,11 @@
     if (full !== false) Object.keys(browseViews).forEach(function (r) { stale[r] = true; });
     markContinue();
   }
+
+  MF.sync.serversDoc = serversDoc;
+  MF.sync.hasCustomServers = hasCustomServers;
+  MF.sync.onServers = applyServersDoc;
+  if (MF.sync.pullServers) MF.sync.pullServers();
 
   MF.app = {
     go: go, back: back, openItem: openItem, invalidate: invalidate,

@@ -6,6 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Server fallback: when the server in use cannot play a title (error, not found, refused stream), the next server in the priority order is tried for that playback and the player says "Switched to Garage". The server chosen in Settings stays
+- Server priority: the list shows 1, 2, 3 and the order can be changed by dragging a server over another with the pointer, or with Move earlier and Move later
+- Stream URL suffix per server, added exactly as typed after the title part: `{server}/movie/{id}{suffix}` and `{server}/tv/{id}/{season}/{episode}{suffix}` (for example `?server=2` or `/hindi`). It is part of the server list that syncs with the account
+- Several media servers: Settings lists every server you added, with a name, Stream URL, catalog URL, token and stream type each. Pick one to make it the active server (it applies at once), add more, or remove the selected one. The order is the priority (Move earlier / Move later). With a CineFlix account the list, the order and the active server are shared by every device and profile of the account, the newest change wins. An existing single server becomes the first entry
 - My Videos and MEGA files remember the playback position (saved at most every 5 s, on close, and not in the first 10 s; a finished video is forgotten). Playing them again resumes with a "Resuming from 12:34" toast, in the native player, the MEGA stream, hls.js and in web player pages that report progress. List rows show a thin progress bar and "Resume 12:34"; hold OK (or right click) on such a row to Start over. The next file of a MEGA folder resumes with its own position. Positions sync per profile as `resume` items (`v:<videoId>` and `m:<videoId>:<nodeId>`), the newest wins, and older data downloads once (sync schema 4)
 - Next Episode card in the player: the next episode (or MEGA folder file) is resolved when an episode starts, including the first episode of the next season. In the last 30 seconds of videos longer than 5 minutes a card appears at the bottom right with the still, "S1:E3  Title" and a "Starting in 10" countdown, with Play now and Watch credits. Back or Watch credits dismisses it (the first Back never leaves the player), seeking back re-arms it, and at the real end it returns without a countdown. The finished episode is marked watched
 - Next episode control in the player bar for series at any time, and the Channel Up key plays the next episode
@@ -20,6 +24,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - The CC button over a player page fades out after 4 seconds and comes back when you click or press a key on the video
+- "Stream server error (403)" when switching to a server that refuses the app's own pre-check (servers that guard against hot-linking, which is what a TV's script request looks like): such a server is now opened as a web page, where it answers itself. A new server starts with the stream type of the one in use
+- Switching the active server could be undone by another device when this TV's clock was off: versions of the shared server list now come from the sync server's clock, and an edit made here that is not sent yet always wins
 - Clicking in a player page closed the whole app: on webOS a pop-up window that a page opens and closes at once (many players do this on the first click) takes the app down with it. The player page can no longer open pop-up windows; the page is told its pop-up opened and closed, so pages that insist on pop-ups keep playing
 - Position changes that keep coming in while a video plays no longer postpone the background send to the sync server until playback stops
 - MEGA streaming: a late buffer event after closing the player no longer throws

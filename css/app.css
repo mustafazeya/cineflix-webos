@@ -591,6 +591,11 @@ body.pointer-mode .row:hover .strip-arrow.off { display: none; }
 }
 .field input.focused { border-color: #fff; }
 .field .btn .ico { margin-left: 10px; }
+.server-list { display: flex; flex-wrap: wrap; }
+.server-list .btn { margin-bottom: 14px; }
+.server-list .btn.active-server { background: rgba(255, 255, 255, .22); }
+.server-list .btn.active-server::before { content: '\2713'; margin-right: 12px; }
+.server-list .btn.active-server.focused { background: #fff; }
 .settings-actions { display: flex; margin: 12px 0 20px; }
 .settings-status { font-size: 22px; color: var(--text2); }
 

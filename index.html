@@ -155,10 +155,22 @@
     </div>
 
     <div class="settings-group">
-      <div class="settings-group-title">Your media server</div>
+      <div class="settings-group-title">Your media servers</div>
+      <div class="field">
+        <span>Tap a server to use it. The order is the priority: drag a server over another with the pointer, or use Move earlier and Move later. If the server in use cannot play a title, the next one down the list is tried for that playback. With a CineFlix account, the list and the choice are shared by all your devices.</span>
+        <div id="server-list" class="server-list"></div>
+      </div>
+      <label class="field">
+        <span>Server name</span>
+        <input id="set-server-name" class="focusable" type="text" autocomplete="off" spellcheck="false" placeholder="My server">
+      </label>
       <label class="field">
         <span>Stream URL (plays {url}/movie/{tmdbId} and {url}/tv/{tmdbId}/{season}/{episode})</span>
         <input id="set-stream" class="focusable" type="text" autocomplete="off" spellcheck="false" placeholder="https://stream.example.com">
+      </label>
+      <label class="field">
+        <span>Stream URL suffix (optional, added after the title part, e.g. ?server=2 or /hindi)</span>
+        <input id="set-stream-suffix" class="focusable" type="text" autocomplete="off" spellcheck="false" placeholder="?server=2">
       </label>
       <div class="field">
         <span>What the Stream URL returns</span>
@@ -172,6 +184,11 @@
         <span>Access token (optional)</span>
         <input id="set-server-token" class="focusable" type="text" autocomplete="off" spellcheck="false">
       </label>
+      <div class="field">
+        <button class="btn focusable" id="set-server-earlier" type="button">Move earlier</button>
+        <button class="btn focusable" id="set-server-later" type="button">Move later</button>
+        <button class="btn focusable" id="set-server-remove" type="button">Remove this server</button>
+      </div>
       <label class="field">
         <span>Refresh catalog every (minutes)</span>
         <input id="set-refresh" class="focusable" type="number" min="5" placeholder="60">
