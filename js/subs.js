@@ -502,9 +502,6 @@
     } else {
       box.appendChild(controls);
     }
-    if (ctx && ctx.mode === 'page' && !bridge.seen) {
-      box.appendChild(el('div', 'subs-note', 'Subtitles only show while CineFlix can see this page\'s video, and it cannot right now. Start the video first. If this stays, the page is hiding its video from the app and subtitles will not follow it.'));
-    }
 
     var list = el('div', 'subs-list scroller');
     list.id = 'subs-list';

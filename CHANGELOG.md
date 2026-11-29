@@ -27,6 +27,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Voice search: a mic button next to the Search field. It clears the field and opens the TV keyboard, whose voice key dictates into it, and the search runs when the words arrive
 
 ### Fixed
+- Pages that wrap their player in a frame from another site (the TV does not let the app look into that frame) are now opened as the player itself when no video has been seen for 5 seconds and one big frame fills the page. The video is then followed, so Green play/pause, subtitles, skip intro, resume and progress work on these servers. If the player shows no video within 15 seconds the original page is restored
+- Removed the note about the page's video from the subtitle panel
 - Yellow now opens the subtitle panel and closes it again (it only opened it before, in the player and in player pages)
 - Green and the other coloured keys now work while the focus is inside a frame within a player page (a key only reaches the frame that has focus, so every frame in the page is now watched)
 - The subtitle panel's note for pages whose video the app cannot see is now plain language instead of mentioning a bridge script

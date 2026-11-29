@@ -202,6 +202,54 @@
     return f;
   }
 
+  // A new frame element for each address, so the page is not added to the history (Back would then step through pages).
+  function loadPageFrame(url) {
+    freshFrame();
+    frame.onload = function () {
+      if (!state || state.mode !== 'page') return;
+      try { blockPopups(frame.contentWindow, 0); } catch (e) { /* ignore */ }
+      setSpinner(false);
+      focusPage();
+      // Pages that don't send "ready" still get the resume position once loaded.
+      if (state.pageResume) postToPage({ cmd: 'seek-to', value: state.pageResume });
+    };
+    frame.src = url;
+    setTimeout(focusPage, 1500);
+  }
+
+  // Many servers wrap the real player in a frame from another site, and the TV does not let the app look into that inner frame,
+  // so its video (time, pause, subtitles, skip intro, resume) cannot be followed. Opened by itself, the same player is readable.
+  // This is only done once the page has shown no video for a few seconds and one big frame fills it; if the player then shows no
+  // video either, the original page is put back and left alone.
+  function unwrapPage(doc) {
+    if (state.noUnwrap) return;
+    var now = Date.now();
+    if (state.unwrapped) {
+      if (now - state.unwrapped > 15000) {
+        state.noUnwrap = true;
+        state.unwrapped = null;
+        setSpinner(true);
+        loadPageFrame(state.pageUrl);
+      }
+      return;
+    }
+    if (now - state.pageAt < 5000) return;
+    var fw = frame.clientWidth * frame.clientHeight;
+    var inner = null;
+    var area = 0;
+    Array.prototype.forEach.call(doc.querySelectorAll('iframe'), function (fr) {
+      var readable = null;
+      try { readable = fr.contentDocument; } catch (e) { readable = null; }
+      var src = fr.src || '';
+      var r = fr.getBoundingClientRect();
+      if (!readable && /^https?:\/\//i.test(src) && r.width * r.height > area) { area = r.width * r.height; inner = src; }
+    });
+    if (!inner || area < fw * 0.5) return;
+    state.unwrapped = now;
+    setSpinner(true);
+    loadPageFrame(inner);
+  }
+
   function openPage(url, resume) {
     destroyHls();
     video.pause();
@@ -215,20 +263,15 @@
     $('player-error').classList.add('hidden');
     ui.classList.remove('visible');
     setSpinner(true);
-    freshFrame();
-    frame.onload = function () {
-      if (!state || state.mode !== 'page') return;
-      try { blockPopups(frame.contentWindow, 0); } catch (e) { /* ignore */ }
-      setSpinner(false);
-      focusPage();
-      // Pages that don't send "ready" still get the resume position once loaded.
-      if (state.pageResume) postToPage({ cmd: 'seek-to', value: state.pageResume });
-    };
     state.resumed = false;
     state.endedFired = false;
     state.leaveOk = false;
     state.warnedAt = 0;
-    frame.src = url;
+    state.pageUrl = url;
+    state.pageAt = Date.now();
+    state.unwrapped = null;
+    state.noUnwrap = false;
+    loadPageFrame(url);
     watchPage();
     watchPopups();
     setTimeout(focusPage, 1500);
@@ -455,7 +498,10 @@
       if (!doc) return;
       hookKeys(doc);
       var v = pageVideo(doc);
-      if (!v) return;
+      if (!v) { unwrapPage(doc); return; }
+      // A video is followed: no more unwrapping, even if the page later changes.
+      state.unwrapped = null;
+      state.noUnwrap = true;
 
       var moving = !(v.paused || v.ended || v.seeking || v.readyState < 3);
       checkSkip(v.currentTime);
