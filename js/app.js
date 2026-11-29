@@ -1513,6 +1513,8 @@
     var start = function () { if (!started) { started = true; MF.account.startup(function () { go('home'); }); } };
     ui.loadGenres().then(start);
     setTimeout(start, 1500);
+    // Once Home has had time to load: fetch the list of popular titles that makes misspelt searches work.
+    setTimeout(MF.tmdb.warmTitles, 45000);
   }
 
   // Marks screens for a rebuild after the data behind them changed. full = a different profile or account; otherwise only Continue Watching.

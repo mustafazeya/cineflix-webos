@@ -58,6 +58,59 @@
     return function (data) { return MF.kids.filterResults(data, opts); };
   }
 
+  // Popular and top rated titles, kept on the TV for a week. Searching them locally finds titles that were typed with a slip
+  // TMDB's own search cannot read (it only matches words that start exactly as typed).
+  var POOL_KEY = 'mfc.titles';
+  var POOL_DAYS = 7;
+  var POOL_PAGES = 15;
+  var poolPromise = null;
+
+  function slimTitle(r, type) {
+    return {
+      id: r.id, media_type: type, title: r.title, name: r.name, original_title: r.original_title, original_name: r.original_name,
+      poster_path: r.poster_path, backdrop_path: r.backdrop_path, vote_average: r.vote_average, release_date: r.release_date,
+      first_air_date: r.first_air_date, genre_ids: r.genre_ids, popularity: r.popularity
+    };
+  }
+
+  function loadPool() {
+    if (poolPromise) return poolPromise;
+    try {
+      var saved = JSON.parse(localStorage.getItem(POOL_KEY));
+      if (saved && saved.language === MF.settings.language && Date.now() - saved.at < POOL_DAYS * 86400000) {
+        poolPromise = Promise.resolve(saved.items);
+        return poolPromise;
+      }
+    } catch (e) { /* load it again */ }
+    var jobs = [];
+    ['movie', 'tv'].forEach(function (type) {
+      ['popular', 'top_rated'].forEach(function (kind) {
+        for (var page = 1; page <= POOL_PAGES; page++) {
+          jobs.push(request('/' + type + '/' + kind, { page: page }).then(function (d) {
+            return (d.results || []).filter(function (r) { return r.poster_path || r.backdrop_path; }).map(function (r) { return slimTitle(r, this); }, type);
+          }.bind(null), function () { return []; }));
+        }
+      });
+    });
+    poolPromise = Promise.all(jobs).then(function (lists) {
+      var seen = {};
+      var items = [];
+      lists.forEach(function (list) {
+        list.forEach(function (r) {
+          var k = r.media_type + ':' + r.id;
+          if (!seen[k]) { seen[k] = true; items.push(r); }
+        });
+      });
+      if (items.length) {
+        try { localStorage.setItem(POOL_KEY, JSON.stringify({ at: Date.now(), language: MF.settings.language, items: items })); } catch (e) { /* too big or blocked: kept in memory only */ }
+      } else {
+        poolPromise = null;
+      }
+      return items;
+    });
+    return poolPromise;
+  }
+
   MF.tmdb = {
     clearCache: function () { cache = {}; },
 
@@ -151,8 +204,47 @@
     },
 
     search: function (query) {
-      return request('/search/multi', { query: query, include_adult: false }).then(playable).then(safe());
+      var F = MF.fuzzy;
+      function find(q) {
+        return request('/search/multi', { query: q, include_adult: false }).then(playable).then(safe());
+      }
+      function best(r) {
+        var names = [r.title || r.name, r.original_title || r.original_name].filter(Boolean);
+        return Math.max.apply(null, names.map(function (n) { return F.similarity(query, n); }));
+      }
+      return find(query).then(function (data) {
+        var results = data.results || [];
+        var close = results.filter(function (r) { return best(r) >= 0.8; }).length;
+        // Plenty of close matches: TMDB understood the text, nothing to correct.
+        if (results.length >= 5 && close >= 3) return data;
+        // Otherwise also try likely corrections of what was typed, and the popular titles known on this TV (they catch
+        // slips no correction guesses, such as a missing letter), and rank everything by how close the title is.
+        var tries = F.variants(query).map(function (v) { return find(v).then(function (d) { return d.results || []; }, function () { return []; }); });
+        return Promise.all([Promise.all(tries), loadPool().then(function (pool) {
+          var hits = pool.filter(function (r) { return best(r) >= 0.7; });
+          return MF.kids.filterResults({ results: hits }).then(function (d) { return d.results; });
+        }, function () { return []; })]).then(function (got) {
+          var seen = {};
+          var all = [];
+          [results].concat(got[0], [got[1]]).forEach(function (list) {
+            list.forEach(function (r) {
+              var k = r.media_type + ':' + r.id;
+              if (seen[k]) return;
+              seen[k] = true;
+              r._match = best(r);
+              all.push(r);
+            });
+          });
+          all = all.filter(function (r) { return r._match >= 0.6; });
+          if (!all.length) return data;
+          all.sort(function (a, b) { return (b._match - a._match) || ((b.popularity || 0) - (a.popularity || 0)); });
+          return Object.assign({}, data, { results: all.slice(0, 40) });
+        });
+      });
     },
+
+    // Loads the title list in the background (once a week), so the first misspelt search is as quick as the rest.
+    warmTitles: function () { loadPool().catch(function () { /* tried again with the first search that needs it */ }); },
 
     ping: function () {
       return request('/configuration');
