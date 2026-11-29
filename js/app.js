@@ -982,7 +982,7 @@
 
   function trailerKeys(e, code) {
     var K = MF.nav.KEY;
-    if (code === K.ENTER || code === K.PLAYPAUSE || code === K.PLAY || code === K.PAUSE) { trailerCmd({ cmd: 'toggle' }); showTrailerHint(); return true; }
+    if (code === K.ENTER || code === K.PLAYPAUSE || code === K.PLAY || code === K.PAUSE || code === K.GREEN) { trailerCmd({ cmd: 'toggle' }); showTrailerHint(); return true; }
     if (code === K.LEFT || code === K.RW) { trailerCmd({ cmd: 'seek', value: -10 }); showTrailerHint(); return true; }
     if (code === K.RIGHT || code === K.FF) { trailerCmd({ cmd: 'seek', value: 10 }); showTrailerHint(); return true; }
     if (code === K.STOP) { back(); return true; }

@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Skip Intro and Skip Recap: a button at the bottom right while the video is inside a known intro or recap (timestamps from TheIntroDB, public, for TMDB titles), in the TV's own player and in player pages. Press OK on it with the pointer, or the Blue key
+- Green key: play or pause, in every player (also inside player pages and trailers). The Blue key skips the intro or recap, Yellow still opens subtitles
 - Server fallback: when the server in use cannot play a title (error, not found, refused stream), the next server in the priority order is tried for that playback and the player says "Switched to Garage". The server chosen in Settings stays
 - Server priority: the list shows 1, 2, 3 and the order can be changed by dragging a server over another with the pointer, or with Move earlier and Move later
 - Search forgives typos: a swapped, missing, extra or wrong letter ("avangers", "breking bad", "game of thorns") still finds the title. If TMDB's own search finds little, likely corrections of what was typed are searched too, along with a list of popular titles kept on this TV for a week, and everything is ranked by how close the title is
@@ -24,7 +26,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Voice search: a mic button next to the Search field. It clears the field and opens the TV keyboard, whose voice key dictates into it, and the search runs when the words arrive
 
 ### Fixed
-- The CC button over a player page fades out after 4 seconds and comes back when you click or press a key on the video
+- Removed the on-screen CC button over player pages: some servers draw their own controls in that corner and it was hidden behind them. Press Yellow on the remote for subtitles
 - "Stream server error (403)" when switching to a server that refuses the app's own pre-check (servers that guard against hot-linking, which is what a TV's script request looks like): such a server is now opened as a web page, where it answers itself. A new server starts with the stream type of the one in use
 - Switching the active server could be undone by another device when this TV's clock was off: versions of the shared server list now come from the sync server's clock, and an edit made here that is not sent yet always wins
 - Clicking in a player page closed the whole app: on webOS a pop-up window that a page opens and closes at once (many players do this on the first click) takes the app down with it. The player page can no longer open pop-up windows; the page is told its pop-up opened and closed, so pages that insist on pop-ups keep playing

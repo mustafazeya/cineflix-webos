@@ -356,10 +356,10 @@
   <iframe id="page-frame" tabindex="-1" allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *" allowfullscreen></iframe>
   <div class="page-hint hidden" id="page-hint">
     <span class="hint-item"><span class="hint-key">BACK</span><span id="page-hint-back">Press twice to return to details</span></span>
-    <span class="hint-item hidden" id="page-hint-subs"><span class="hint-key"><i class="hint-dot"></i>YELLOW</span><span class="hint-or">or</span><span class="hint-key">CC</span>Subtitles</span>
+    <span class="hint-item hidden" id="page-hint-subs"><span class="hint-key"><i class="hint-dot"></i>YELLOW</span>Subtitles</span>
+    <span class="hint-item"><span class="hint-key"><i class="hint-dot hint-green"></i>GREEN</span>Play / Pause</span>
   </div>
   <div class="subs-layer" id="subs-layer"></div>
-  <button class="subs-cc focusable hidden" id="subs-cc" type="button" aria-label="Subtitles">CC</button>
   <div class="subs-panel hidden" id="subs-panel"><div class="subs-box" id="subs-box"></div></div>
   <div class="player-spinner hidden" id="player-spinner"></div>
   <div class="player-ui" id="player-ui">
@@ -385,6 +385,7 @@
       </div>
     </div>
   </div>
+  <button class="skip-btn hidden" id="skip-btn" type="button"></button>
   <div class="next-card hidden" id="next-card">
     <div class="next-thumb" id="next-thumb"><img id="next-img" alt=""></div>
     <div class="next-body">
@@ -426,6 +427,7 @@
 <script src="js/vendor/fflate.js"></script>
 <script src="js/cue-font.js"></script>
 <script src="js/subs.js"></script>
+<script src="js/intro.js"></script>
 <script src="js/player.js"></script>
 <script src="js/vendor/qrcode.js"></script>
 <script src="js/avatars.js"></script>

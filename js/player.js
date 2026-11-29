@@ -208,7 +208,6 @@
     video.removeAttribute('src');
     state.mode = 'page';
     markStarted();
-    if (MF.subs) MF.subs.onPageMode(subsOn());
     $('pbtn-findsubs').classList.add('hidden');
     state.pageResume = resume || 0;
     state.pageReady = false;
@@ -232,7 +231,6 @@
     frame.src = url;
     watchPage();
     watchPopups();
-    wakeCc();
     setTimeout(focusPage, 1500);
     showHint();
   }
@@ -272,43 +270,80 @@
     if (doc.__cfKeys) return;
     doc.__cfKeys = true;
     doc.addEventListener('keydown', function (e) {
-      if (e.keyCode === KEY.YELLOW && state && state.mode === 'page' && subsOn()) {
+      if (!state || state.mode !== 'page') return;
+      if (e.keyCode === KEY.YELLOW && subsOn()) {
         e.preventDefault();
         MF.subs.openPanel();
+      } else if (e.keyCode === KEY.GREEN) {
+        e.preventDefault();
+        toggleAny();
+      } else if (e.keyCode === KEY.BLUE && state.skipTo != null) {
+        e.preventDefault();
+        doSkip();
       }
     }, true);
+  }
+
+  // The page's own main video, when the TV lets the app look into the page.
+  function livePageVideo() {
+    try { return pageVideo(frame.contentDocument); } catch (e) { return null; }
+  }
+
+  // The green key: play or pause, whatever is playing.
+  function toggleAny() {
+    if (!state) return;
+    if (state.mode === 'page') {
+      var v = livePageVideo();
+      if (v) { if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () {}); } else v.pause(); }
+      else postToPage({ cmd: 'toggle' });
+      showHint();
+    } else {
+      toggle();
+      showUI();
+    }
+  }
+
+  // ---- Skip intro and recap ----
+  function hideSkip() {
+    if (state) state.skipTo = null;
+    $('skip-btn').classList.add('hidden');
+  }
+
+  // pos: seconds into the video. Shows the button while the position is inside a known intro or recap.
+  function checkSkip(pos) {
+    if (!state || !state.skip) return;
+    var hit = null;
+    ['recap', 'intro'].forEach(function (kind) {
+      state.skip[kind].forEach(function (s) { if (pos >= s.start - 1 && pos < s.end - 2) hit = { kind: kind, end: s.end }; });
+    });
+    var btn = $('skip-btn');
+    if (!hit) { if (state.skipTo != null) hideSkip(); return; }
+    if (state.skipTo === hit.end && !btn.classList.contains('hidden')) return;
+    state.skipTo = hit.end;
+    btn.innerHTML = '';
+    btn.appendChild(document.createTextNode(hit.kind === 'recap' ? 'Skip Recap' : 'Skip Intro'));
+    var key = document.createElement('span');
+    key.className = 'skip-key';
+    key.innerHTML = '<i class="hint-dot hint-blue"></i>BLUE';
+    btn.appendChild(key);
+    btn.classList.remove('hidden');
+  }
+
+  function doSkip() {
+    if (!state || state.skipTo == null) return;
+    var to = state.skipTo;
+    hideSkip();
+    if (state.mode === 'page') {
+      var v = livePageVideo();
+      if (v) v.currentTime = to; else postToPage({ cmd: 'seek-to', value: to });
+    } else {
+      video.currentTime = to;
+    }
   }
 
   function stopWatch() {
     if (watchTimer) { clearInterval(watchTimer); watchTimer = null; }
     if (popupTimer) { clearInterval(popupTimer); popupTimer = null; }
-    clearTimeout(ccTimer);
-  }
-
-  // ---- The CC button over a player page ----
-  // It shows when the page opens and whenever the viewer clicks or presses a key on the video, then fades after a
-  // few seconds so it does not sit over the picture. It stays while it has focus or the subtitle panel is open.
-  var ccTimer = null;
-  var CC_SHOW_MS = 4000;
-
-  function wakeCc() {
-    var cc = $('subs-cc');
-    cc.classList.remove('idle');
-    clearTimeout(ccTimer);
-    ccTimer = setTimeout(function fade() {
-      if (!state || state.mode !== 'page') return;
-      if (cc.classList.contains('focused') || !$('subs-panel').classList.contains('hidden')) { ccTimer = setTimeout(fade, CC_SHOW_MS); return; }
-      cc.classList.add('idle');
-    }, CC_SHOW_MS);
-  }
-
-  // Clicks and keys inside the page never reach the app, so they are listened for in the page's own documents.
-  function hookActivity(doc) {
-    if (doc.__cfWake) return;
-    doc.__cfWake = true;
-    ['mousedown', 'click', 'touchstart', 'keydown'].forEach(function (name) {
-      doc.addEventListener(name, wakeCc, true);
-    });
   }
 
   // ---- Pop-ups from the player page ----
@@ -325,7 +360,6 @@
     if (!win || level > 3) return;
     try {
       if (win.open !== noPopup) win.open = noPopup;
-      hookActivity(win.document);
       var frames = win.document.querySelectorAll('iframe, frame');
       Array.prototype.forEach.call(frames, function (fr) {
         var inner = null;
@@ -422,6 +456,7 @@
       if (!v) return;
 
       var moving = !(v.paused || v.ended || v.seeking || v.readyState < 3);
+      checkSkip(v.currentTime);
       if (MF.subs) {
         MF.subs.onPageMessage({ type: 'time', position: v.currentTime, paused: !moving });
         MF.subs.pageFullscreenSync(v, pageFullscreenHost(doc));
@@ -483,7 +518,6 @@
     if (code === KEY.YELLOW && subsOn()) { MF.subs.openPanel(); return true; }
     // Focus came back to the app (e.g. pointer click): return it to the page, then forward this key.
     setTimeout(focusPage, 0);
-    wakeCc();
     if (!KEY_NAMES[code]) return false;
     var msg = pageCommand(code);
     msg.type = 'key';
@@ -808,6 +842,8 @@
       return true;
     }
     if (cardVisible() && cardKey(code)) return true;
+    if (code === KEY.GREEN) { toggleAny(); return true; }
+    if (code === KEY.BLUE && state.skipTo != null) { doSkip(); return true; }
     if (state.mode === 'page') return onPageKey(code);
     switch (code) {
       case KEY.PLAY: video.play(); showUI(); return true;
@@ -856,6 +892,7 @@
     ui = $('player-ui');
     frame = $('page-frame');
     window.addEventListener('message', onPageMessage);
+    $('skip-btn').addEventListener('click', doSkip);
     // A Magic Remote click inside the page moves keyboard focus into the iframe; take it back so
     // Back and the other remote keys keep reaching the app (they are forwarded to the page).
     // Page mode hands the remote to the page (see focusPage); Back still closes via history (app.js).
@@ -871,7 +908,7 @@
     video.addEventListener('waiting', function () { setSpinner(true); });
     video.addEventListener('playing', function () { setSpinner(false); $('player-error').classList.add('hidden'); });
     video.addEventListener('canplay', function () { setSpinner(false); });
-    video.addEventListener('timeupdate', function () { updateBar(); save(false); checkCard(); });
+    video.addEventListener('timeupdate', function () { updateBar(); save(false); checkCard(); if (state && state.mode !== 'page') checkSkip(video.currentTime); });
     video.addEventListener('seeked', checkCard);
     video.addEventListener('progress', updateBar);
     video.addEventListener('play', function () { $('pbtn-toggle').innerHTML = MF.icon('pause'); showUI(); });
@@ -971,7 +1008,6 @@
     freshFrame();
     $('screen-player').classList.remove('page-mode');
     hideHint();
-    if (MF.subs) MF.subs.onPageMode(false);
   }
 
   MF.player = {
@@ -1014,6 +1050,13 @@
       if (opts.fromNext) markStarted();
       if (state.hasNext) resolveNext();
 
+      hideSkip();
+      state.skip = null;
+      if (!opts.custom && !opts.mega && MF.intro) {
+        var forSkip = state;
+        MF.intro.get(opts.type, opts.id, opts.season, opts.episode).then(function (segs) { if (state === forSkip) state.skip = segs; });
+      }
+
       if (MF.subs) MF.subs.onPlayerOpen({ type: opts.custom ? 'video' : opts.type, id: opts.id, season: opts.season, episode: opts.episode, title: opts.title || '', custom: !!opts.custom });
       var mine = state;
       var found = opts.mega ? MF.videos.megaStream(opts.mega) : opts.custom ? MF.server.direct(opts.url) : MF.server.streams(opts.type, opts.id, opts.season, opts.episode);
@@ -1040,6 +1083,7 @@
       save(true);
       state = null;
       MF.server.endFallback();
+      $('skip-btn').classList.add('hidden');
       hideCard();
       resetPage();
       if (MF.subs) MF.subs.onPlayerClose();

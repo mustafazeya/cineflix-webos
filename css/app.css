@@ -930,6 +930,7 @@ body.pointer-mode .row:hover .strip-arrow.off { display: none; }
 /* The yellow key of the remote, shown as a small yellow dot */
 .hint-dot { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: #ffd43b; vertical-align: 1px; }
 .hint-or { margin: 0 12px 0 -2px; color: var(--dim); }
+.hint-dot.hint-green { background: #51cf66; }
 @keyframes hint-in {
   from { opacity: 0; transform: translateX(-50%) translateY(14px); }
   to { opacity: 1; transform: translateX(-50%) translateY(0); }
@@ -1004,25 +1005,6 @@ body.pointer-mode .row:hover .strip-arrow.off { display: none; }
   text-shadow: 0 2px 6px rgba(0, 0, 0, .8);
 }
 .subs-line .subs-i { font-style: italic; }
-
-.subs-cc {
-  position: absolute;
-  top: 26px;
-  right: 30px;
-  z-index: 5;
-  width: 64px;
-  height: 44px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, .55);
-  color: #fff;
-  font-size: 22px;
-  font-weight: 800;
-  letter-spacing: .04em;
-  opacity: .5;
-  transition: opacity .15s, background .15s, color .15s;
-}
-.subs-cc:hover, .subs-cc.focused { opacity: 1; background: #fff; color: #000; }
-.subs-cc.idle:not(.focused) { opacity: 0; pointer-events: none; }
 
 .subs-panel { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 7; background: rgba(0, 0, 0, .6); }
 .subs-box {
@@ -1273,3 +1255,28 @@ body.kids-mode .tab[data-route="settings"] { display: none; }
 .hero-preview { top: 0; right: 0; width: 1560px; height: 878px; }
 body.scrolled .hero-preview { display: none; }
 .details-preview { top: 0; left: 0; width: 1920px; height: 1080px; }
+
+/* -- Skip intro / recap (bottom right over the video, above the next-episode card position) ---- */
+
+.skip-btn {
+  position: absolute;
+  right: var(--pad);
+  bottom: 130px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  height: 68px;
+  padding: 0 30px;
+  border-radius: 8px;
+  border: 2px solid rgba(255, 255, 255, .75);
+  background: rgba(20, 20, 20, .8);
+  color: #fff;
+  font-size: 26px;
+  font-weight: 700;
+  transition: bottom .3s, background .15s, color .15s;
+}
+.skip-btn:hover { background: #fff; color: #000; }
+.skip-key { margin-left: 22px; padding-left: 22px; border-left: 2px solid rgba(255, 255, 255, .35); font-size: 17px; letter-spacing: .12em; color: var(--text2); display: flex; align-items: center; }
+.skip-btn:hover .skip-key { color: #333; border-color: rgba(0, 0, 0, .3); }
+.player-ui.visible ~ .skip-btn { bottom: 310px; }
+.hint-dot.hint-blue { background: #4dabf7; }

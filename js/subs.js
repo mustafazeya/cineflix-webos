@@ -630,10 +630,6 @@
       }
     },
 
-    onPageMode: function (on) {
-      $('subs-cc').classList.toggle('hidden', !(on && enabled()));
-    },
-
     onPageMessage: function (d) {
       // Only the bridge's frequent "time" messages are precise enough to sync subtitles.
       if (d.type === 'time') {
@@ -652,7 +648,6 @@
       panelOpen = false;
       searchToken++;
       $('subs-panel').classList.add('hidden');
-      $('subs-cc').classList.add('hidden');
       setBody();
       clearTrack();
       if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
@@ -664,8 +659,4 @@
     _parse: parseCues,
     _find: findCue
   };
-
-  document.addEventListener('DOMContentLoaded', function () {
-    $('subs-cc').addEventListener('click', function () { openPanel(); });
-  });
 })();
