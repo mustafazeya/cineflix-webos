@@ -198,7 +198,7 @@
         var url = streamAddress(type, id, season, episode);
         var full = withToken(url);
         var mode = MF.settings.streamType || 'auto';
-        if (mode === 'page') return Promise.resolve({ page: full, sources: [], subtitles: [] });
+        if (mode === 'page' || mode === 'frame') return Promise.resolve({ page: full, sources: [], subtitles: [] });
         var detect = mode === 'video'
           ? Promise.resolve(/\.m3u8(\?|$)/i.test(full) ? 'hls' : 'mp4')
           : probe(full);

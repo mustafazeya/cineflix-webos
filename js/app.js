@@ -1296,7 +1296,7 @@
     Object.keys(browseViews).forEach(function (r) { stale[r] = true; });
   }
 
-  var STREAM_TYPES = [['auto', 'Detect automatically'], ['page', 'Web page with its own player'], ['video', 'Video file / HLS stream']];
+  var STREAM_TYPES = [['auto', 'Detect automatically'], ['page', 'Web page with its own player'], ['frame', 'Embed page, shown inside a frame (iframe)'], ['video', 'Video file / HLS stream']];
   var pendingStreamType = 'auto';
   var pendingAutoplay = true;
 
