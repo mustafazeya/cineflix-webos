@@ -1134,6 +1134,8 @@
     'set-sync-server': 'syncServer',
     'set-stream': 'streamBase',
     'set-stream-suffix': 'streamSuffix',
+    'set-movie-path': 'moviePath',
+    'set-tv-path': 'tvPath',
     'set-server': 'serverBase',
     'set-server-token': 'serverToken',
     'set-refresh': 'refreshMinutes'
@@ -1157,7 +1159,7 @@
   function savedServers() {
     var list = (Array.isArray(MF.settings.servers) ? MF.settings.servers : []).map(function (s) { return Object.assign({}, s); });
     if (!list.length) {
-      list = [{ id: 'main', name: 'My server', streamBase: MF.settings.streamBase || '', streamSuffix: MF.settings.streamSuffix || '', serverBase: MF.settings.serverBase || '',
+      list = [{ id: 'main', name: 'My server', streamBase: MF.settings.streamBase || '', streamSuffix: MF.settings.streamSuffix || '', moviePath: MF.settings.moviePath || '', tvPath: MF.settings.tvPath || '', serverBase: MF.settings.serverBase || '',
         serverToken: MF.settings.serverToken || '', streamType: MF.settings.streamType || 'auto' }];
     }
     var active = MF.settings.activeServer;
@@ -1176,7 +1178,7 @@
     var saved = savedServers();
     return {
       list: saved.list.map(function (s) {
-        return { id: s.id, name: s.name, streamBase: s.streamBase || '', streamSuffix: s.streamSuffix || '', catalogBase: s.serverBase || '', token: s.serverToken || '', streamType: s.streamType || 'auto' };
+        return { id: s.id, name: s.name, streamBase: s.streamBase || '', streamSuffix: s.streamSuffix || '', moviePath: s.moviePath || '', tvPath: s.tvPath || '', catalogBase: s.serverBase || '', token: s.serverToken || '', streamType: s.streamType || 'auto' };
       }),
       active: saved.active,
       updatedAt: MF.settings.serversAt || 0
@@ -1191,11 +1193,11 @@
   // A newer list from another device replaces this one.
   function applyServersDoc(remote) {
     var list = remote.list.map(function (s) {
-      return { id: s.id, name: s.name, streamBase: s.streamBase || '', streamSuffix: s.streamSuffix || '', serverBase: s.catalogBase || '', serverToken: s.token || '', streamType: s.streamType || 'auto' };
+      return { id: s.id, name: s.name, streamBase: s.streamBase || '', streamSuffix: s.streamSuffix || '', moviePath: s.moviePath || '', tvPath: s.tvPath || '', serverBase: s.catalogBase || '', serverToken: s.token || '', streamType: s.streamType || 'auto' };
     });
     var act = list.filter(function (s) { return s.id === remote.active; })[0] || list[0];
     if (!act) return;
-    MF.store.saveSettings({ servers: list, activeServer: act.id, serversAt: remote.updatedAt, serversDirty: false, streamBase: act.streamBase, streamSuffix: act.streamSuffix, serverBase: act.serverBase, serverToken: act.serverToken, streamType: act.streamType });
+    MF.store.saveSettings({ servers: list, activeServer: act.id, serversAt: remote.updatedAt, serversDirty: false, streamBase: act.streamBase, streamSuffix: act.streamSuffix, moviePath: act.moviePath || '', tvPath: act.tvPath || '', serverBase: act.serverBase, serverToken: act.serverToken, streamType: act.streamType });
     MF.server.reset();
     Object.keys(browseViews).forEach(function (r) { stale[r] = true; });
     if (top() && top().route === 'settings') { loadServers(); showServer(); }
@@ -1208,6 +1210,8 @@
     s.name = $('set-server-name').value.trim() || s.name;
     s.streamBase = $('set-stream').value.trim();
     s.streamSuffix = $('set-stream-suffix').value.trim();
+    s.moviePath = $('set-movie-path').value.trim();
+    s.tvPath = $('set-tv-path').value.trim();
     s.serverBase = $('set-server').value.trim();
     s.serverToken = $('set-server-token').value.trim();
     s.streamType = pendingStreamType;
@@ -1218,6 +1222,8 @@
     $('set-server-name').value = s.name || '';
     $('set-stream').value = s.streamBase || '';
     $('set-stream-suffix').value = s.streamSuffix || '';
+    $('set-movie-path').value = s.moviePath || '';
+    $('set-tv-path').value = s.tvPath || '';
     $('set-server').value = s.serverBase || '';
     $('set-server-token').value = s.serverToken || '';
     pendingStreamType = s.streamType || 'auto';
@@ -1264,7 +1270,7 @@
     add.textContent = '+ Add server';
     add.addEventListener('click', function () {
       captureServer();
-      var n = { id: newServerId(), name: 'Server ' + (pendingServers.length + 1), streamBase: '', streamSuffix: '', serverBase: '', serverToken: '', streamType: pendingStreamType || 'auto' };
+      var n = { id: newServerId(), name: 'Server ' + (pendingServers.length + 1), streamBase: '', streamSuffix: '', moviePath: '', tvPath: '', serverBase: '', serverToken: '', streamType: pendingStreamType || 'auto' };
       pendingServers.push(n);
       chooseServer(n.id, true);
       MF.nav.focus($('set-server-name'));
@@ -1284,7 +1290,7 @@
 
   function persistServers() {
     var s = activeServer();
-    MF.store.saveSettings({ servers: pendingServers, activeServer: pendingActive, serversDirty: true, streamBase: s.streamBase, streamSuffix: s.streamSuffix || '', serverBase: s.serverBase, serverToken: s.serverToken, streamType: s.streamType });
+    MF.store.saveSettings({ servers: pendingServers, activeServer: pendingActive, serversDirty: true, streamBase: s.streamBase, streamSuffix: s.streamSuffix || '', moviePath: s.moviePath || '', tvPath: s.tvPath || '', serverBase: s.serverBase, serverToken: s.serverToken, streamType: s.streamType });
     if (MF.sync && MF.sync.pushServers) MF.sync.pushServers();
     MF.server.reset();
     Object.keys(browseViews).forEach(function (r) { stale[r] = true; });
@@ -1342,7 +1348,7 @@
     // Only a real change makes this TV's list the newest one.
     var before = JSON.stringify(serversDoc().list) + serversDoc().active;
     var after = JSON.stringify(pendingServers.map(function (s) {
-      return { id: s.id, name: s.name, streamBase: s.streamBase || '', streamSuffix: s.streamSuffix || '', catalogBase: s.serverBase || '', token: s.serverToken || '', streamType: s.streamType || 'auto' };
+      return { id: s.id, name: s.name, streamBase: s.streamBase || '', streamSuffix: s.streamSuffix || '', moviePath: s.moviePath || '', tvPath: s.tvPath || '', catalogBase: s.serverBase || '', token: s.serverToken || '', streamType: s.streamType || 'auto' };
     })) + pendingActive;
     if (before !== after) patch.serversDirty = true;
     return patch;

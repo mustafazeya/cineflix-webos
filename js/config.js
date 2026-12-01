@@ -13,6 +13,9 @@ window.MF_DEFAULTS = {
   streamBase: '',
   // Added after the title part of the stream address: {streamBase}/movie/{tmdbId}{streamSuffix}.
   streamSuffix: '',
+  // Optional per-server patterns for the title part of the stream address, e.g. '/embed/tv/{id}/{season}/{episode}'.
+  moviePath: '',
+  tvPath: '',
   // What the Stream URL returns: 'auto' (detect), 'page' (a web page with its own player) or 'video' (MP4/HLS).
   streamType: 'auto',
   // Public https page that wraps YouTube trailers (see trailer-page/). Avoids YouTube error 153 on the TV.

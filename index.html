@@ -172,6 +172,14 @@
         <span>Stream URL suffix (optional, added after the title part, e.g. ?server=2 or /hindi)</span>
         <input id="set-stream-suffix" class="focusable" type="text" autocomplete="off" spellcheck="false" placeholder="?server=2">
       </label>
+      <label class="field">
+        <span>Movie address pattern (optional, replaces /movie/{id}; may be a full https:// address)</span>
+        <input id="set-movie-path" class="focusable" type="text" autocomplete="off" spellcheck="false" placeholder="/movie/{id}">
+      </label>
+      <label class="field">
+        <span>TV address pattern (optional, uses {id}, {season} and {episode})</span>
+        <input id="set-tv-path" class="focusable" type="text" autocomplete="off" spellcheck="false" placeholder="/tv/{id}/{season}/{episode}">
+      </label>
       <div class="field">
         <span>What the Stream URL returns</span>
         <button class="btn focusable" id="set-stream-type" type="button"></button>

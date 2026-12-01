@@ -6,6 +6,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Each server can have a Movie and a TV address pattern (with {id}, {season}, {episode}) for sites whose addresses do not look like /movie/{id}. A pattern starting with https:// is used as the whole address. The suffix is still added after it. Synced with the account's servers
 - Preview clips: one YouTube player is kept loaded behind the screens and is handed the next title, so a clip starts about a second after you settle on a title (it used to load a new player each time). The clip replaces the still picture behind the same shade and text, and the hero waits half a second instead of two. Needs the updated trailer page; with an older copy of it the previous way is used
 - Skip Intro and Skip Recap: a button at the bottom right while the video is inside a known intro or recap (timestamps from TheIntroDB, public, for TMDB titles), in the TV's own player and in player pages. Press OK on it with the pointer, or the Blue key
 - Green key: play or pause, in every player (also inside player pages and trailers). The Blue key skips the intro or recap, Yellow still opens subtitles

@@ -21,6 +21,16 @@
     return s;
   }
 
+  // The title part of the stream address. A server can give its own pattern with {id}, {season} and {episode}; a pattern that
+  // starts with http:// or https:// is used as the whole address instead of the Stream URL.
+  function streamAddress(type, id, season, episode) {
+    var pattern = String((type === 'tv' ? MF.settings.tvPath : MF.settings.moviePath) || '').trim();
+    var path = pattern || (type === 'tv' ? '/tv/{id}/{season}/{episode}' : '/movie/{id}');
+    path = path.replace(/\{id\}/g, id).replace(/\{season\}/g, season || 1).replace(/\{episode\}/g, episode || 1);
+    if (!/^https?:\/\//i.test(path) && path.charAt(0) !== '/') path = '/' + path;
+    return (/^https?:\/\//i.test(path) ? path : streamBase() + path) + streamSuffix();
+  }
+
   function catalogBase() {
     return base() || streamBase();
   }
@@ -185,9 +195,7 @@
 
     streams: function (type, id, season, episode) {
       if (streamBase()) {
-        var url = streamBase() + (type === 'tv'
-          ? '/tv/' + id + '/' + season + '/' + episode
-          : '/movie/' + id) + streamSuffix();
+        var url = streamAddress(type, id, season, episode);
         var full = withToken(url);
         var mode = MF.settings.streamType || 'auto';
         if (mode === 'page') return Promise.resolve({ page: full, sources: [], subtitles: [] });
@@ -240,10 +248,10 @@
     useFallback: function (s) {
       fallbackId = s.id;
       if (!savedActive) {
-        savedActive = { streamBase: MF.settings.streamBase, streamSuffix: MF.settings.streamSuffix, serverBase: MF.settings.serverBase,
+        savedActive = { streamBase: MF.settings.streamBase, streamSuffix: MF.settings.streamSuffix, moviePath: MF.settings.moviePath, tvPath: MF.settings.tvPath, serverBase: MF.settings.serverBase,
           serverToken: MF.settings.serverToken, streamType: MF.settings.streamType };
       }
-      Object.assign(MF.settings, { streamBase: s.streamBase || '', streamSuffix: s.streamSuffix || '', serverBase: s.serverBase || '',
+      Object.assign(MF.settings, { streamBase: s.streamBase || '', streamSuffix: s.streamSuffix || '', moviePath: s.moviePath || '', tvPath: s.tvPath || '', serverBase: s.serverBase || '',
         serverToken: s.serverToken || '', streamType: s.streamType || 'auto' });
       MF.server.reset();
     },
