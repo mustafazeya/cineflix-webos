@@ -46,8 +46,51 @@
     return (Number(m[1] || 0) * 3600) + (Number(m[2]) * 60) + Number(m[3]) + Number(ms) / 1000;
   }
 
-  // Works for SRT and WebVTT. Keeps italics, drops every other tag and ASS-style {...} codes.
-  function parseCues(text) {
+  // Advanced SubStation Alpha (.ass / .ssa). Bilingual files carry Chinese, Japanese or Korean lines next to the English ones in the
+  // same event, so for any other language the lines with such characters are dropped.
+  var CJK = /[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/;
+
+  function parseAss(text, lang) {
+    var keepCjk = /^(ZH|JA|KO)/i.test(String(lang || ''));
+    var fields = ['layer', 'start', 'end', 'style', 'name', 'marginl', 'marginr', 'marginv', 'effect', 'text'];
+    var inEvents = false;
+    var cues = [];
+    var seen = {};
+    text.replace(/\r/g, '').split('\n').forEach(function (line) {
+      var head = /^\s*\[([^\]]+)\]/.exec(line);
+      if (head) { inEvents = /^events$/i.test(head[1]); return; }
+      if (!inEvents) return;
+      var f = /^\s*Format\s*:\s*(.*)$/i.exec(line);
+      if (f) { fields = f[1].split(',').map(function (x) { return x.trim().toLowerCase(); }); return; }
+      var d = /^\s*Dialogue\s*:\s*(.*)$/i.exec(line);
+      if (!d) return;
+      var parts = d[1].split(',');
+      var n = fields.length;
+      if (parts.length < n) return;
+      var row = {};
+      for (var i = 0; i < n - 1; i++) row[fields[i]] = parts[i];
+      row[fields[n - 1]] = parts.slice(n - 1).join(',');
+      var start = parseTime(row.start);
+      var end = parseTime(row.end);
+      var body = row.text || '';
+      if (start === null || end === null || end <= start || /\{[^}]*\\p[1-9][^}]*\}/.test(body)) return;
+      var lines = body.replace(/\{[^}]*\}/g, '').replace(/\\h/g, ' ').split(/\\N|\\n/i)
+        .map(function (l) { return l.trim(); })
+        .filter(function (l) { return l && (keepCjk || !CJK.test(l)); });
+      if (!lines.length) return;
+      var clean = lines.join('\n');
+      var key = start + '|' + end + '|' + clean;
+      if (seen[key]) return;
+      seen[key] = true;
+      cues.push({ start: start, end: end, text: clean });
+    });
+    cues.sort(function (a, b) { return a.start - b.start; });
+    return cues;
+  }
+
+  // Works for SRT, WebVTT and ASS. Keeps italics, drops every other tag and ASS-style {...} codes.
+  function parseCues(text, lang) {
+    if (/\[events\]/i.test(text)) return parseAss(text, lang);
     var cues = [];
     var blocks = text.replace(/\r/g, '').split(/\n{2,}/);
     blocks.forEach(function (block) {
@@ -131,7 +174,7 @@
       new RegExp('^[^a-z0-9]*' + E + '(?!\\d)', 'i')
     ];
     for (var i = 0; i < patterns.length; i++) {
-      var hits = names.filter(function (n) { return patterns[i].test(n.replace(/^.*[\\/]/, '').replace(/\.(srt|vtt)$/i, '')); });
+      var hits = names.filter(function (n) { return patterns[i].test(n.replace(/^.*[\\/]/, '').replace(/(\.(srt|vtt|ass|ssa))+$/i, '')); });
       if (hits.length) {
         hits.sort(function (a, b) { return files[b].length - files[a].length; });
         return hits[0];
@@ -215,10 +258,11 @@
     var last = lastEnd(cues);
     var D = Number(duration) || 0;
     if (D < 600 || !cues.length) return { kind: 'ok' };
-    if (last <= D * 1.003 + 3) return (D >= 1200 && last < 0.45 * D) ? { kind: 'short' } : { kind: 'ok' };
+    // A small excess is another cut or the end credits, not a frame-rate change: squashing the timing by 4% for it would make things worse.
+    if (last <= D * 1.015 + 3) return (D >= 1200 && last < 0.45 * D) ? { kind: 'short' } : { kind: 'ok' };
     for (var i = 0; i < FPS_SCALES.length; i++) {
       var k = FPS_SCALES[i];
-      if (last * k <= D + 3 && last * k >= 0.8 * D) return { kind: 'stretch', k: k };
+      if (last * k <= D + 3 && last * k >= 0.95 * D) return { kind: 'stretch', k: k };
     }
     return { kind: 'long', excess: last - D };
   }
@@ -228,22 +272,13 @@
     return cues.map(function (c) { return { start: c.start * k, end: c.end * k, text: c.text }; });
   }
 
-  function noteFor(v) {
-    if (v.kind === 'stretch') return 'Timing stretched to fit the video length.';
-    if (v.kind === 'long') return 'This file runs ' + Math.max(1, Math.round(v.excess / 60)) + ' min longer than the video, so its timing may be off. Try another.';
-    if (v.kind === 'short') return 'This file looks incomplete for this video. Try another.';
-    return '';
-  }
-
-  // The cue whose start is nearest to where the video is, within 10 s; the offset that makes it start right now. Null when none is close.
-  function lineOffset(cues, position, offset) {
-    var target = position + offset;
-    var best = null;
-    cues.forEach(function (c) {
-      var d = Math.abs(c.start - target);
-      if (d <= 10 && (best === null || d < best.d)) best = { d: d, start: c.start };
-    });
-    return best ? Math.round((best.start - position) * 10) / 10 : null;
+  // Two points of the episode where the delay was set (position, delay). A line that is early at the start and late near the end
+  // (a different cut or frame rate) needs a scale as well as a delay: the delay is taken to change in a straight line between them.
+  // Returns { scale, offset } for the new timing, or null when the points are too close, too alike or too far apart.
+  function driftFix(t1, o1, t2, o2, scale) {
+    var m = (o2 - o1) / (t2 - t1);
+    if (t2 - t1 < 300 || Math.abs(o2 - o1) < 0.3 || Math.abs(m) > 0.1) return null;
+    return { scale: scale / (1 + m), offset: Math.round(((o1 - m * t1) / (1 + m)) * 10) / 10 };
   }
 
   function download(item, ctx) {
@@ -256,7 +291,7 @@
       if (u8[0] === 0x50 && u8[1] === 0x4B) {
         if (!window.fflate) throw new Error('Zip support is missing');
         var files = window.fflate.unzipSync(u8);
-        var names = Object.keys(files).filter(function (n) { return /\.(srt|vtt)$/i.test(n); });
+        var names = Object.keys(files).filter(function (n) { return /\.(srt|vtt|ass|ssa)$/i.test(n); });
         if (!names.length) throw new Error('No subtitle file inside the download');
         names.sort(function (a, b) { return files[b].length - files[a].length; });
         var pick = names[0];
@@ -272,7 +307,7 @@
       } else {
         text = decode(u8, item.lang);
       }
-      var cues = parseCues(text);
+      var cues = parseCues(text, item.lang);
       if (!cues.length) throw new Error('This subtitle file is empty or not supported');
       return { text: text, cues: cues };
     });
@@ -296,6 +331,24 @@
     keys.slice(12).forEach(function (k) { delete all[k]; });
     writeAll(all);
   }
+  // A series whose subtitles were switched on keeps them on for its other episodes (until they are turned off for it).
+  var SHOW_STORE = 'mfc.subs.shows';
+  function showKey(ctx) { return isTv(ctx) && !ctx.custom ? ctx.type + ':' + ctx.id : ''; }
+  function showWanted(ctx) {
+    var k = showKey(ctx);
+    if (!k) return false;
+    try { return !!(JSON.parse(localStorage.getItem(SHOW_STORE)) || {})[k]; } catch (e) { return false; }
+  }
+  function setShowWanted(ctx, on) {
+    var k = showKey(ctx);
+    if (!k) return;
+    var all = {};
+    try { all = JSON.parse(localStorage.getItem(SHOW_STORE)) || {}; } catch (e) { all = {}; }
+    if (on) all[k] = Date.now(); else delete all[k];
+    var keys = Object.keys(all).sort(function (a, b) { return all[b] - all[a]; });
+    keys.slice(30).forEach(function (x) { delete all[x]; });
+    try { localStorage.setItem(SHOW_STORE, JSON.stringify(all)); } catch (e) { /* storage full */ }
+  }
   function forget(ctx) {
     var all = readAll();
     delete all[titleKey(ctx)];
@@ -305,9 +358,12 @@
   // ---------- state and clock ----------
 
   var cur = null;                       // context of the open player
-  var track = { cues: [], base: [], name: '', lang: '', text: '', offset: 0, scale: 1, note: '' };
+  var track = { cues: [], base: [], name: '', lang: '', text: '', offset: 0, scale: 1, manual: false };
   var bridge = { seen: false, pos: 0, at: 0, paused: true };
   var panelOpen = false;
+  var quiet = false;                    // choosing a file with the panel closed (subtitles carried over to the next episode)
+  var autoTimer = null;
+  function live() { return panelOpen || quiet; }
   var searchLang = 'ALL';
   var searchToken = 0;
   var autoFocusResult = false;
@@ -371,8 +427,8 @@
 
   // ---------- applying / clearing ----------
 
-  function apply(ctx, parsed, name, lang, offset, scale, note) {
-    track = { cues: scaleCues(parsed.cues, scale || 1), base: parsed.cues, name: name, lang: lang, text: parsed.text, offset: offset || 0, scale: scale || 1, note: note || '' };
+  function apply(ctx, parsed, name, lang, offset, scale) {
+    track = { cues: scaleCues(parsed.cues, scale || 1), base: parsed.cues, name: name, lang: lang, text: parsed.text, offset: offset || 0, scale: scale || 1, manual: false };
     lastShown = undefined;
     startTicking();
     tick();
@@ -483,25 +539,20 @@
   function clearTrack() {
     removePageLayer();
     removePageTrack();
-    track = { cues: [], base: [], name: '', lang: '', text: '', offset: 0, scale: 1, note: '' };
+    track = { cues: [], base: [], name: '', lang: '', text: '', offset: 0, scale: 1, manual: false };
     lastShown = undefined;
     renderCue(null);
   }
 
   function setOffset(delta) {
     track.offset = Math.round((track.offset + delta) * 10) / 10;
+    track.manual = true;
     if (cur && track.cues.length) remember(cur, { name: track.name, lang: track.lang, text: track.text, offset: track.offset, scale: track.scale });
     lastShown = undefined;
     tick();
   }
 
   // ---------- panel ----------
-
-  function status() {
-    var ctx = MF.player && MF.player.context && MF.player.context();
-    if (ctx && ctx.mode === 'native') return 'Synced with the video';
-    return bridge.seen ? 'Synced with your player' : 'Waiting for your player to report its time';
-  }
 
   function fmtOffset(o) { return (o > 0 ? '+' : '') + o.toFixed(1) + 's'; }
 
@@ -523,7 +574,7 @@
     box.innerHTML = '';
     box.classList.toggle('has-query', !!(cur && cur.custom));
     box.appendChild(el('div', 'modal-title', 'Subtitles'));
-    box.appendChild(el('div', 'modal-sub', (ctx ? ctx.title + ' \u00B7 ' : '') + status()));
+    box.appendChild(el('div', 'modal-sub', ctx ? ctx.title : ''));
 
     if (cur && cur.custom) {
       var qrow = el('div', 'subs-query');
@@ -542,38 +593,28 @@
     var langs = ['ALL'].concat(langList());
     var langChip = chip('Language: ' + (searchLang === 'ALL' ? langList().join(', ') : searchLang), function () {
       searchLang = langs[(langs.indexOf(searchLang) + 1) % langs.length];
-      runSearch();
+      runSearch(true);
     });
     langChip.setAttribute('data-k', 'lang');
     controls.appendChild(langChip);
     if (track.cues.length) {
       var off = chip('Turn off', function () {
         clearTrack();
-        if (cur) forget(cur);
+        if (cur) { forget(cur); setShowWanted(cur, false); }
         MF.ui.toast('Subtitles off');
-        renderPanel(false);
+        closePanel(true);
       });
       off.setAttribute('data-k', 'off');
       controls.appendChild(off);
-      [[-5, '-5s'], [-0.5, '-0.5s'], [0.5, '+0.5s'], [5, '+5s']].forEach(function (d) {
+      [[-0.5, '-0.5s'], [0.5, '+0.5s']].forEach(function (d) {
         var c = chip(d[1], function () { setOffset(d[0]); renderPanel(true); });
         c.setAttribute('data-k', 'd' + d[0]);
         controls.appendChild(c);
       });
-      var line = chip('Sync to this line', syncToLine);
-      line.setAttribute('data-k', 'line');
-      controls.appendChild(line);
-      var fit = verdict(track.base, videoLength());
-      if (track.scale !== 1 || fit.kind === 'stretch') {
-        var st = chip(track.scale !== 1 ? 'Undo stretch' : 'Stretch to fit', toggleStretch);
-        st.setAttribute('data-k', 'stretch');
-        controls.appendChild(st);
-      }
-      box.appendChild(controls);
-      box.appendChild(el('div', 'subs-now', 'On: ' + track.lang + ' \u00B7 ' + track.name + '   (delay ' + fmtOffset(track.offset) + (track.scale !== 1 ? ', stretched' : '') + ')'));
-      if (track.note) box.appendChild(el('div', 'subs-now', track.note));
-    } else {
-      box.appendChild(controls);
+    }
+    box.appendChild(controls);
+    if (track.cues.length) {
+      box.appendChild(el('div', 'subs-now', track.lang + ' \u00B7 ' + track.name + (track.offset ? ' \u00B7 ' + fmtOffset(track.offset) : '')));
     }
 
     var list = el('div', 'subs-list scroller');
@@ -586,24 +627,15 @@
     var list = $('subs-list');
     if (!list) return;
     list.innerHTML = '';
-    if (message) { list.appendChild(el('div', 'subs-msg', message)); if (!items.length) return; }
-    if (items.length) {
-      var best = el('button', 'picker-item subs-item focusable');
-      best.setAttribute('data-k', 'best');
-      var bt = el('span', 'picker-text');
-      bt.appendChild(el('span', 'picker-label', 'Best match'));
-      bt.appendChild(el('span', 'picker-sub', 'Tries the first few files and keeps the first that fits this video\'s length'));
-      best.appendChild(bt);
-      best.addEventListener('click', function () { bestMatch(items); });
-      list.appendChild(best);
-    }
-    items.forEach(function (it) {
+    if (message) list.appendChild(el('div', 'subs-msg', message));
+    // The one in use is not offered again.
+    var others = items.filter(function (it) { return !(track.cues.length && it.name === track.name && it.lang === track.lang); });
+    if (others.length && track.cues.length && !message) list.appendChild(el('div', 'subs-head', 'Other subtitles'));
+    others.forEach(function (it) {
       var b = el('button', 'picker-item subs-item focusable');
       b.appendChild(el('span', 'subs-lang', it.lang));
       var text = el('span', 'picker-text');
-      text.appendChild(el('span', 'picker-label', it.name));
-      var sub = [it.pack && cur && cur.episode ? 'Full season zip, episode ' + cur.episode + ' picked for you' : '', it.hi ? 'Hearing impaired' : '', it.author].filter(Boolean).join(' \u00B7 ');
-      if (sub) text.appendChild(el('span', 'picker-sub', sub));
+      text.appendChild(el('span', 'picker-label', it.name + (it.hi ? '  (HI)' : '')));
       b.appendChild(text);
       b.addEventListener('click', function () { choose(it); });
       list.appendChild(b);
@@ -616,19 +648,41 @@
     }
   }
 
-  function runSearch() {
+  // auto: pick the best file by itself (what happens when subtitles are turned on); otherwise just list the choices.
+  function runSearch(auto) {
     var token = ++searchToken;
     renderPanel(true);
-    fillResults([], 'Searching...');
+    fillResults([], auto ? 'Finding subtitles...' : 'Searching...');
     var ctx = cur;
     var languages = searchLang === 'ALL' ? langList() : [searchLang];
     search(ctx, languages).then(function (items) {
       if (token !== searchToken || !panelOpen) return;
-      fillResults(items, items.length ? '' : 'No subtitles found for this title in ' + languages.join(', ') + '.');
+      if (!items.length) { fillResults([], 'No subtitles found.'); return; }
+      if (auto) bestMatch(items); else fillResults(items, '');
     }, function (err) {
       if (token !== searchToken || !panelOpen) return;
       fillResults([], err.message || 'Search failed');
     });
+  }
+
+  // Turns subtitles on by itself for an episode of a series that has them on: waits until the video's length is known (and the sound can be
+  // read), then picks the file like the Yellow key does, with the panel closed.
+  function autoStart(ctx) {
+    clearInterval(autoTimer);
+    var waited = 0;
+    autoTimer = setInterval(function () {
+      waited++;
+      if (cur !== ctx || track.cues.length || panelOpen || waited > 60) { clearInterval(autoTimer); return; }
+      var ready = (videoLength() > 0 && waited >= 3) || waited >= 15;
+      if (!ready) return;
+      clearInterval(autoTimer);
+      quiet = true;
+      var token = ++searchToken;
+      search(ctx, langList()).then(function (items) {
+        if (token !== searchToken || cur !== ctx || track.cues.length) return;
+        if (items.length) bestMatch(items);
+      }, function () { /* the Yellow key can still be used */ });
+    }, 1000);
   }
 
   function videoLength() {
@@ -638,10 +692,10 @@
 
   function useFile(ctx, it, parsed, v) {
     var scale = v.kind === 'stretch' ? v.k : 1;
-    var note = noteFor(v);
-    apply(ctx, parsed, it.name, it.lang, 0, scale, note);
+    apply(ctx, parsed, it.name, it.lang, 0, scale);
     remember(ctx, { name: it.name, lang: it.lang, text: parsed.text, offset: 0, scale: scale });
-    MF.ui.toast(note ? note : 'Subtitles on: ' + it.lang);
+    MF.ui.toast('Subtitles on: ' + it.lang);
+    setShowWanted(ctx, true);
     closePanel(true);
   }
 
@@ -657,57 +711,72 @@
     });
   }
 
-  // Tries the first few results in order and keeps the first whose length fits the video. At most four downloads, because SubDL
-  // limits downloads per day.
+  // Picks the subtitle file for the video. Up to four files are downloaded in order (SubDL limits downloads per day). When the video's sound
+  // can be read, each file is matched against it in three windows spread over the video and the one that fits best is used, with its own
+  // delay and speed: files of one episode often come from different cuts, and only one of them fits the video in front of the viewer.
+  // Otherwise (or when no file matches clearly) the first file whose length fits the video is used, else the first readable one.
   function bestMatch(items) {
     var ctx = cur;
     if (!ctx || !items.length) return;
     var token = ++searchToken;
     var tries = items.slice(0, 4);
     var D = videoLength();
+    var spare = null;
+    var seen = [];
+    var winsP = MF.autosync && MF.autosync.windows ? MF.autosync.windows() : Promise.resolve(null);
+    fillResults([], 'Finding subtitles...');
+
+    function useSolved(c) {
+      apply(ctx, c.parsed, c.it.name, c.it.lang, c.res.offset, c.res.ratio);
+      remember(ctx, { name: c.it.name, lang: c.it.lang, text: c.parsed.text, offset: c.res.offset, scale: c.res.ratio });
+      MF.ui.toast('Subtitles on: ' + c.it.lang);
+      setShowWanted(ctx, true);
+      closePanel(true);
+    }
+    function finish(wins) {
+      if (token !== searchToken || cur !== ctx || !live()) return;
+      var ok = seen.filter(function (c) { return c.res && c.res.ok; }).sort(function (a, b) { return b.res.S - a.res.S; });
+      if (ok.length) return useSolved(ok[0]);
+      var fits = seen.filter(function (c) { return c.verdict.kind === 'ok' || c.verdict.kind === 'stretch'; })[0];
+      if (fits) return useFile(ctx, fits.it, fits.parsed, fits.verdict);
+      if (spare) return useFile(ctx, spare.it, spare.parsed, { kind: 'ok' });
+      fillResults(items, 'Could not load subtitles. Pick one.');
+    }
     function attempt(n) {
-      if (token !== searchToken || cur !== ctx || !panelOpen) return;
-      if (n >= tries.length) {
-        fillResults(items, 'None of the first ' + tries.length + ' files fit this video\'s length. Pick one from the list.');
-        return;
-      }
-      fillResults([], 'Trying ' + (n + 1) + ' of ' + tries.length + '...');
+      if (token !== searchToken || cur !== ctx || !live()) return;
+      if (n >= tries.length) { winsP.then(finish); return; }
       download(tries[n], ctx).then(function (parsed) {
         if (token !== searchToken || cur !== ctx) return;
         var v = verdict(parsed.cues, D);
-        if (v.kind === 'ok' || v.kind === 'stretch') useFile(ctx, tries[n], parsed, v); else attempt(n + 1);
+        var cand = { it: tries[n], parsed: parsed, verdict: v, res: null };
+        seen.push(cand);
+        if (!spare && v.kind !== 'short') spare = { it: tries[n], parsed: parsed };
+        winsP.then(function (wins) {
+          if (token !== searchToken || cur !== ctx) return;
+          if (wins) {
+            cand.res = MF.autosync.solve(wins, parsed.cues, D > 0 && parsed.cues.length ? D / parsed.cues[parsed.cues.length - 1].end : null);
+            // A very clear match is taken at once, so the other files are not downloaded.
+            if (cand.res && cand.res.ok && cand.res.S >= 0.45 && cand.res.z >= 6) return useSolved(cand);
+          }
+          attempt(n + 1);
+        });
       }, function () { attempt(n + 1); });
     }
     attempt(0);
   }
 
-  // Makes the line that is nearest to this moment start right now.
-  function syncToLine() {
-    var ctx = MF.player && MF.player.context && MF.player.context();
-    var t = ctx ? clockTime(ctx) : null;
-    if (t === null || !track.cues.length) return;
-    var off = lineOffset(track.cues, t, track.offset);
-    if (off === null) { MF.ui.toast('No subtitle line is close to this moment'); return; }
-    track.offset = off;
-    if (cur) remember(cur, { name: track.name, lang: track.lang, text: track.text, offset: track.offset, scale: track.scale });
+  // The sound-based alignment (js/autosync.js) sets the timing here. It does not count as an adjustment by hand.
+  function applyAuto(scale, offset, note) {
+    if (!track.base.length || track.manual) return;
+    track.scale = scale;
+    track.cues = scaleCues(track.base, scale);
+    track.offset = Math.round(offset * 10) / 10;
+        if (cur) remember(cur, { name: track.name, lang: track.lang, text: track.text, offset: track.offset, scale: track.scale });
     lastShown = undefined;
     tick();
-    MF.ui.toast('Subtitles synced to this line');
-    renderPanel(true);
+    MF.ui.toast(note);
   }
 
-  function toggleStretch() {
-    if (!track.base.length) return;
-    var v = verdict(track.base, videoLength());
-    var k = track.scale === 1 ? (v.kind === 'stretch' ? v.k : 1) : 1;
-    track.scale = k;
-    track.cues = scaleCues(track.base, k);
-    track.note = k === 1 ? '' : noteFor({ kind: 'stretch' });
-    if (cur) remember(cur, { name: track.name, lang: track.lang, text: track.text, offset: track.offset, scale: track.scale });
-    lastShown = undefined;
-    tick();
-    renderPanel(true);
-  }
 
   // ---------- panel / menu open & close ----------
 
@@ -723,7 +792,8 @@
     if (MF.player.blurPage) MF.player.blurPage();
     searchLang = 'ALL';
     autoFocusResult = true;
-    runSearch();
+    // Subtitles off: turning them on picks the best file by itself. With subtitles on, the other files are listed.
+    runSearch(!track.cues.length);
   }
 
   function togglePanel() {
@@ -745,37 +815,43 @@
     enabled: enabled,
     uiOpen: function () { return panelOpen; },
     guess: guess,
-    // Enter in the "Search for" box: search again with what was typed.
+
+    // A saved link or MEGA file is searched by a name the viewer can correct.
     setQuery: function (text) {
       var q = String(text || '').trim();
       if (!cur || !q) return;
       cur.query = q;
-      var tv = guess(q);
-      if (tv.kind === 'tv' && cur.kind !== 'tv') { cur.kind = 'tv'; cur.season = tv.season; cur.episode = tv.episode; cur.query = tv.query; }
+      var g = guess(q);
+      if (g.kind === 'tv' && cur.kind !== 'tv') { cur.kind = 'tv'; cur.season = g.season; cur.episode = g.episode; cur.query = g.query; }
       autoFocusResult = true;
-      runSearch();
+      runSearch(false);
     },
+
     openPanel: openPanel,
     togglePanel: togglePanel,
 
-    // Back key: first press in page mode opens the menu; with the menu open, Back closes the player.
-    // Back closes the subtitle panel if it is open; otherwise the router handles it.
     handleBack: function () {
-      if (panelOpen) { closePanel(true); return true; }
-      return false;
+      if (!panelOpen) return false;
+      closePanel(true);
+      return true;
     },
 
     onPlayerOpen: function (ctx) {
+      if (MF.autosync) MF.autosync.start();
       if (ctx.custom) Object.assign(ctx, guess(ctx.title));
+      var carried = !!(cur && track.cues.length && showKey(cur) && showKey(cur) === showKey(ctx));
+      clearInterval(autoTimer);
+      quiet = false;
       cur = ctx;
       bridge = { seen: false, pos: 0, at: 0, paused: true };
       clearTrack();
       if (!enabled()) return;
       var saved = readAll()[titleKey(ctx)];
       if (saved && saved.text) {
-        var cues = parseCues(saved.text);
-        if (cues.length) apply(ctx, { text: saved.text, cues: cues }, saved.name, saved.lang, saved.offset || 0, saved.scale || 1, saved.scale && saved.scale !== 1 ? noteFor({ kind: 'stretch' }) : '');
+        var cues = parseCues(saved.text, saved.lang);
+        if (cues.length) { apply(ctx, { text: saved.text, cues: cues }, saved.name, saved.lang, saved.offset || 0, saved.scale || 1); return; }
       }
+      if (carried || showWanted(ctx)) autoStart(ctx);
     },
 
     onPageMessage: function (d) {
@@ -792,6 +868,9 @@
     },
 
     onPlayerClose: function () {
+      if (MF.autosync) MF.autosync.stop();
+      clearInterval(autoTimer);
+      quiet = false;
       cur = null;
       panelOpen = false;
       searchToken++;
@@ -803,10 +882,15 @@
 
     pageFullscreenSync: pageFullscreenSync,
 
+    // for the sound-based alignment
+    info: function () { return { active: track.cues.length > 0, base: track.base, cues: track.cues, offset: track.offset, scale: track.scale, manual: track.manual, name: track.name, lang: track.lang }; },
+    applyAuto: applyAuto,
+    driftFix: driftFix,
+
     // for tests
     _parse: parseCues,
     _verdict: verdict,
-    _lineOffset: lineOffset,
+    _driftFix: driftFix,
     _find: findCue
   };
 })();

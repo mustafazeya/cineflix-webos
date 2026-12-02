@@ -328,6 +328,26 @@
     }, true);
   }
 
+  // The address of the stream a page player asked the network for: its first HLS playlist, else a video file.
+  function pageStreamUrl(win, level) {
+    if (!win || level > 3) return null;
+    var found = null;
+    try {
+      var entries = win.performance.getEntriesByType('resource');
+      var list = Array.prototype.map.call(entries, function (e) { return e.name; });
+      found = list.filter(function (n) { return /\.m3u8(\?|#|$)/i.test(n); })[0] || list.filter(function (n) { return /\.(mp4|m4v|mov|webm|mkv)(\?|#|$)/i.test(n); })[0] || null;
+    } catch (e) { found = null; }
+    if (found) return found;
+    try {
+      var frames = win.document.querySelectorAll('iframe, frame');
+      for (var i = 0; i < frames.length; i++) {
+        var inner = pageStreamUrl(frames[i].contentWindow, level + 1);
+        if (inner) return inner;
+      }
+    } catch (e) { /* no access */ }
+    return null;
+  }
+
   // The page's own main video, when the TV lets the app look into the page.
   function livePageVideo() {
     try { return pageVideo(frame.contentDocument); } catch (e) { return null; }
@@ -489,6 +509,52 @@
     handleEnded();
   }
 
+  // A page player often waits for a click on its big play button (always so for the next episode, which was not started by a key press).
+  // Until the video has played once, it is told to play and the play buttons of the page (and the frames in it) are pressed.
+  var PLAY_BUTTONS = '.vjs-big-play-button, .jw-display-icon-display, .jw-icon-display, .plyr__control--overlaid, .ytp-large-play-button, ' +
+    '[class*="big-play" i], [class*="play-button" i], [class*="playbutton" i], [class*="play-btn" i], [class*="play_btn" i], [class*="btn-play" i], ' +
+    '[class*="play-icon" i], [id*="play" i][role="button"], button[aria-label*="play" i], [role="button"][aria-label*="play" i], button[title*="play" i]';
+
+  function clickPlay(doc, level) {
+    var list;
+    try { list = doc.querySelectorAll(PLAY_BUTTONS); } catch (e) { list = []; }
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      var label = (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '') + ' ' + (el.className && el.className.baseVal === undefined ? el.className : '');
+      if (/pause|replay|playlist|player-container|playback-rate|speed/i.test(label)) continue;
+      var r = el.getBoundingClientRect();
+      if (r.width < 8 || r.height < 8) continue;
+      var st = doc.defaultView && doc.defaultView.getComputedStyle(el);
+      if (st && (st.visibility === 'hidden' || st.display === 'none' || st.opacity === '0')) continue;
+      try { el.click(); return true; } catch (e) { /* try the next one */ }
+    }
+    if (level >= 3) return false;
+    var frames;
+    try { frames = doc.querySelectorAll('iframe, frame'); } catch (e) { return false; }
+    for (var f = 0; f < frames.length; f++) {
+      var inner = null;
+      try { inner = frames[f].contentDocument; } catch (e) { inner = null; }
+      if (inner && clickPlay(inner, level + 1)) return true;
+    }
+    return false;
+  }
+
+  function autoPlay(doc, v) {
+        if (!state || state.playKicked === 'done') return;
+    if (v && !v.paused && !v.ended && v.readyState >= 2) { state.playKicked = 'done'; return; }
+    var t = Date.now();
+    // A page that starts by itself is left alone: nothing is pressed in the first seconds.
+    if (t - (state.pageAt || 0) < 3000 || t - (state.kickAt || 0) < 1500) return;
+    state.kickAt = t;
+    state.kicks = (state.kicks || 0) + 1;
+    if (state.kicks > 14) { state.playKicked = 'done'; return; }
+    if (v) { try { var p = v.play(); if (p && p.catch) p.catch(function () { /* needs a click */ }); } catch (e) { /* ignore */ } }
+    if (!v || v.paused || !v.currentSrc) {
+      var hit = clickPlay(doc, 0);
+      if (!hit && v && state.kicks >= 4 && v.paused) { try { v.click(); } catch (e) { /* ignore */ } }
+    }
+  }
+
   function watchPage() {
     stopWatch();
     watchTimer = setInterval(function () {
@@ -498,6 +564,7 @@
       if (!doc) return;
       hookKeys(doc);
       var v = pageVideo(doc);
+      autoPlay(doc, v);
       if (!v) { unwrapPage(doc); return; }
       // A video is followed: no more unwrapping, even if the page later changes.
       state.unwrapped = null;
@@ -1073,6 +1140,24 @@
         duration: state.mode === 'page' ? (state.pageDur || 0) : (video && isFinite(video.duration) ? video.duration : 0) };
     },
     onKey: onKey,
+    // The video element that is playing now (the app's own, or the page's when the app may look into it), for reading its sound.
+    // The address of the video file being played, when it is a plain address (not a blob): the sound can be read straight from it.
+    mediaUrl: function () {
+      if (!state) return null;
+      if (state.mode === 'page') {
+        var v = livePageVideo();
+        var u = v && v.currentSrc;
+        if (u && !/^blob:/i.test(u)) return u;
+        // A page player that feeds the video from script (a blob) still has to ask the network for its playlist or file.
+        try { return pageStreamUrl(frame.contentWindow, 0); } catch (e) { return null; }
+      }
+      var cur = state.sources && state.sources[state.srcIndex];
+      return cur ? cur.url : null;
+    },
+    activeVideo: function () {
+      if (!state) return null;
+      return state.mode === 'page' ? livePageVideo() : video;
+    },
 
     // opts: {type, id, title, subtitle, season, episode, backdrop_path, poster_path, still_path, resume, next}
     open: function (opts) {

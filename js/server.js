@@ -97,6 +97,45 @@
     return { sources: sources, subtitles: subtitles };
   }
 
+  // Opens the address in a hidden frame and reports whether it shows a page with content (true) or only a short "not found" text (false).
+  // When the app may not look into the frame, the page is taken to be there.
+  function framedProbe(url) {
+    return new Promise(function (resolve) {
+      var f = document.createElement('iframe');
+      f.style.cssText = 'position:fixed;left:0;top:0;width:640px;height:360px;opacity:0;pointer-events:none;border:0;z-index:-1';
+      f.setAttribute('aria-hidden', 'true');
+      f.tabIndex = -1;
+      var begin = Date.now();
+      var over = false;
+      var timer = null;
+      function end(found) {
+        if (over) return;
+        over = true;
+        clearInterval(timer);
+        try { f.parentNode.removeChild(f); } catch (e) { /* already gone */ }
+        resolve(found);
+      }
+      timer = setInterval(function () {
+        var waited = Date.now() - begin;
+        var win = null;
+        var doc = null;
+        try { win = f.contentWindow; doc = f.contentDocument; } catch (e) { doc = null; }
+        // A window.open from the page would close the whole app on a TV, so it does nothing here either.
+        try { if (win) win.open = function () { return { closed: true, close: function () {}, focus: function () {}, blur: function () {} }; }; } catch (e) { /* ignore */ }
+        if (!doc) { if (waited > 3000) end(true); return; }
+        var href = '';
+        try { href = doc.location.href; } catch (e) { href = ''; }
+        if (!href || href === 'about:blank') { if (waited > 8000) end(false); return; }
+        var text = ((doc.body && doc.body.innerText) || '').trim();
+        if (text.length > 200 || doc.querySelector('video, iframe')) return end(true);
+        if (waited > 2500 && /404|not found/i.test(text) && doc.readyState === 'complete') return end(false);
+        if (waited > 8000) end(text.length > 0 && !/404|not found/i.test(text));
+      }, 150);
+      document.body.appendChild(f);
+      f.src = url;
+    });
+  }
+
   // Work out whether a stream URL is HLS, a plain video file, or a web page with its own player.
   function probe(url) {
     var guess = /\.m3u8(\?|$)/i.test(url) ? 'hls' : 'mp4';
@@ -107,7 +146,16 @@
     }
     var done = function (kind) { if (ctrl) ctrl.abort(); return kind; };
     return fetch(url, { headers: headers, signal: ctrl ? ctrl.signal : undefined }).then(function (res) {
-      if (res.status === 404) throw new Error('Not available on your stream server (404).');
+      if (res.status === 404) {
+        // Some embeds only answer a request that comes from a frame and give a script 404. Look at the page the way a frame gets it: a
+        // player means the title is there; a short "not found" text means it is not.
+        var type = (res.headers.get('content-type') || '').toLowerCase();
+        if (!/text\/html|xhtml/.test(type)) throw new Error('Not available on your stream server (404).');
+        return framedProbe(url).then(function (found) {
+          if (!found) throw new Error('Not available on your stream server (404).');
+          return done('page');
+        });
+      }
       // The check comes from the app's own script, which servers that guard against hot-linking refuse. The player page
       // itself loads fine, so open it as a page and let the server answer there.
       if (res.status === 403) return done('page');

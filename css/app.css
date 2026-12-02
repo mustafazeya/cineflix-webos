@@ -1016,15 +1016,19 @@ body.pointer-mode .row:hover .strip-arrow.off { display: none; }
   padding: 56px 0 0;
   background: #141414;
   box-shadow: -20px 0 60px rgba(0, 0, 0, .6);
+  /* A column, so the results start below the controls however many rows those take. */
+  display: flex;
+  flex-direction: column;
 }
+.subs-box > * { flex: 0 0 auto; }
 .subs-box .modal-title, .subs-box .modal-sub, .subs-box .subs-now { padding: 0 48px; }
 .subs-box .modal-sub { margin-bottom: 20px; }
 .subs-controls { display: flex; flex-wrap: wrap; padding: 0 48px 6px; }
 .subs-controls .chip { margin-bottom: 10px; }
 .subs-now { font-size: 20px; color: var(--text2); margin: 4px 0 14px; }
-.subs-list { position: absolute; top: 250px; left: 0; right: 0; bottom: 0; padding: 0 36px 80px; }
-.subs-box.has-query .subs-list { top: 340px; }
+.subs-box .subs-list { position: relative; flex: 1 1 0; min-height: 0; padding: 0 36px 80px; }
 .subs-msg { padding: 24px 12px; font-size: 24px; color: var(--dim); }
+.subs-head { padding: 8px 12px 10px; font-size: 20px; color: var(--dim); }
 .subs-lang {
   flex: 0 0 auto;
   min-width: 64px;
@@ -1039,7 +1043,6 @@ body.pointer-mode .row:hover .strip-arrow.off { display: none; }
 }
 .picker-item.focused .subs-lang { background: rgba(0, 0, 0, .12); }
 
-.subs-note { margin: 4px 48px 14px; padding: 14px 18px; border-radius: 10px; background: rgba(255, 255, 255, .08); font-size: 20px; line-height: 1.45; color: var(--text2); }
 
 .settings-credit { margin: 40px 0 20px; font-size: 20px; color: #8a8a8a; }
 
