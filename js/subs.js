@@ -140,9 +140,10 @@
     return null;
   }
 
-  function search(ctx, languages) {
+  function searchOnce(ctx, languages, byName) {
     var q = { api_key: MF.settings.subdlKey.trim(), languages: languages.join(','), subs_per_page: 30 };
     if (ctx.custom) { q.film_name = ctx.query; q.type = ctx.kind; }
+    else if (byName) { q.film_name = ctx.title; q.type = ctx.type; }
     else { q.tmdb_id = ctx.id; q.type = ctx.type; }
     // No full_season filter: most episodes only exist inside season packs, which are picked apart on download.
     if (isTv(ctx)) { q.season_number = ctx.season; q.episode_number = ctx.episode; }
@@ -174,13 +175,75 @@
           pack: isTv(ctx) && isPack(s, ctx)
         });
       });
-      var order = langList();
-      out.forEach(function (o, i) { o._i = i; o._l = order.indexOf(o.lang) < 0 ? 99 : order.indexOf(o.lang); });
-      // Preferred language first; regular subtitles before hearing-impaired ones.
-      // Subtitles made for this exact episode come before season packs.
-      out.sort(function (a, b) { return a._l - b._l || (a.pack ? 1 : 0) - (b.pack ? 1 : 0) || (a.hi ? 1 : 0) - (b.hi ? 1 : 0) || a._i - b._i; });
       return out;
     });
+  }
+
+  // Preferred language first; regular subtitles before hearing-impaired ones.
+  // Subtitles made for this exact episode come before season packs.
+  function rank(out) {
+    var order = langList();
+    out.forEach(function (o, i) { o._i = i; o._l = order.indexOf(o.lang) < 0 ? 99 : order.indexOf(o.lang); });
+    out.sort(function (a, b) { return a._l - b._l || (a.pack ? 1 : 0) - (b.pack ? 1 : 0) || (a.hi ? 1 : 0) - (b.hi ? 1 : 0) || a._i - b._i; });
+    return out;
+  }
+
+  // The TMDB number finds nothing for some series (SubDL files them under another id), so when it gives no subtitle made for this
+  // exact episode, the show's name is searched as well and the results are merged.
+  function search(ctx, languages) {
+    return searchOnce(ctx, languages, false).then(function (first) {
+      var exact = first.filter(function (o) { return !o.pack; });
+      if (!isTv(ctx) || ctx.custom || !ctx.title || exact.length) return rank(first);
+      return searchOnce(ctx, languages, true).then(function (second) {
+        var seen = {};
+        var merged = [];
+        first.concat(second).forEach(function (o) { if (!seen[o.url]) { seen[o.url] = true; merged.push(o); } });
+        return rank(merged);
+      }, function () { return rank(first); });
+    });
+  }
+
+  // ---------- checking a file against the video ----------
+  // Different releases of one episode differ in length (another cut, or a frame rate of 23.976 against 25), so a file can be
+  // several percent off however it is nudged. When the video's real length is known the file's last line is compared with it.
+  var FPS_SCALES = [0.999, 0.96, 0.95904];
+
+  function lastEnd(cues) { return cues.reduce(function (m, c) { return c.end > m ? c.end : m; }, 0); }
+
+  // { kind: 'ok' } | { kind: 'stretch', k } | { kind: 'long', excess } | { kind: 'short' }
+  function verdict(cues, duration) {
+    var last = lastEnd(cues);
+    var D = Number(duration) || 0;
+    if (D < 600 || !cues.length) return { kind: 'ok' };
+    if (last <= D * 1.003 + 3) return (D >= 1200 && last < 0.45 * D) ? { kind: 'short' } : { kind: 'ok' };
+    for (var i = 0; i < FPS_SCALES.length; i++) {
+      var k = FPS_SCALES[i];
+      if (last * k <= D + 3 && last * k >= 0.8 * D) return { kind: 'stretch', k: k };
+    }
+    return { kind: 'long', excess: last - D };
+  }
+
+  function scaleCues(cues, k) {
+    if (k === 1) return cues;
+    return cues.map(function (c) { return { start: c.start * k, end: c.end * k, text: c.text }; });
+  }
+
+  function noteFor(v) {
+    if (v.kind === 'stretch') return 'Timing stretched to fit the video length.';
+    if (v.kind === 'long') return 'This file runs ' + Math.max(1, Math.round(v.excess / 60)) + ' min longer than the video, so its timing may be off. Try another.';
+    if (v.kind === 'short') return 'This file looks incomplete for this video. Try another.';
+    return '';
+  }
+
+  // The cue whose start is nearest to where the video is, within 10 s; the offset that makes it start right now. Null when none is close.
+  function lineOffset(cues, position, offset) {
+    var target = position + offset;
+    var best = null;
+    cues.forEach(function (c) {
+      var d = Math.abs(c.start - target);
+      if (d <= 10 && (best === null || d < best.d)) best = { d: d, start: c.start };
+    });
+    return best ? Math.round((best.start - position) * 10) / 10 : null;
   }
 
   function download(item, ctx) {
@@ -242,7 +305,7 @@
   // ---------- state and clock ----------
 
   var cur = null;                       // context of the open player
-  var track = { cues: [], name: '', lang: '', text: '', offset: 0 };
+  var track = { cues: [], base: [], name: '', lang: '', text: '', offset: 0, scale: 1, note: '' };
   var bridge = { seen: false, pos: 0, at: 0, paused: true };
   var panelOpen = false;
   var searchLang = 'ALL';
@@ -308,8 +371,8 @@
 
   // ---------- applying / clearing ----------
 
-  function apply(ctx, parsed, name, lang, offset) {
-    track = { cues: parsed.cues, name: name, lang: lang, text: parsed.text, offset: offset || 0 };
+  function apply(ctx, parsed, name, lang, offset, scale, note) {
+    track = { cues: scaleCues(parsed.cues, scale || 1), base: parsed.cues, name: name, lang: lang, text: parsed.text, offset: offset || 0, scale: scale || 1, note: note || '' };
     lastShown = undefined;
     startTicking();
     tick();
@@ -420,14 +483,14 @@
   function clearTrack() {
     removePageLayer();
     removePageTrack();
-    track = { cues: [], name: '', lang: '', text: '', offset: 0 };
+    track = { cues: [], base: [], name: '', lang: '', text: '', offset: 0, scale: 1, note: '' };
     lastShown = undefined;
     renderCue(null);
   }
 
   function setOffset(delta) {
     track.offset = Math.round((track.offset + delta) * 10) / 10;
-    if (cur && track.cues.length) remember(cur, { name: track.name, lang: track.lang, text: track.text, offset: track.offset });
+    if (cur && track.cues.length) remember(cur, { name: track.name, lang: track.lang, text: track.text, offset: track.offset, scale: track.scale });
     lastShown = undefined;
     tick();
   }
@@ -497,8 +560,18 @@
         c.setAttribute('data-k', 'd' + d[0]);
         controls.appendChild(c);
       });
+      var line = chip('Sync to this line', syncToLine);
+      line.setAttribute('data-k', 'line');
+      controls.appendChild(line);
+      var fit = verdict(track.base, videoLength());
+      if (track.scale !== 1 || fit.kind === 'stretch') {
+        var st = chip(track.scale !== 1 ? 'Undo stretch' : 'Stretch to fit', toggleStretch);
+        st.setAttribute('data-k', 'stretch');
+        controls.appendChild(st);
+      }
       box.appendChild(controls);
-      box.appendChild(el('div', 'subs-now', 'On: ' + track.lang + ' \u00B7 ' + track.name + '   (delay ' + fmtOffset(track.offset) + ')'));
+      box.appendChild(el('div', 'subs-now', 'On: ' + track.lang + ' \u00B7 ' + track.name + '   (delay ' + fmtOffset(track.offset) + (track.scale !== 1 ? ', stretched' : '') + ')'));
+      if (track.note) box.appendChild(el('div', 'subs-now', track.note));
     } else {
       box.appendChild(controls);
     }
@@ -513,7 +586,17 @@
     var list = $('subs-list');
     if (!list) return;
     list.innerHTML = '';
-    if (message) { list.appendChild(el('div', 'subs-msg', message)); return; }
+    if (message) { list.appendChild(el('div', 'subs-msg', message)); if (!items.length) return; }
+    if (items.length) {
+      var best = el('button', 'picker-item subs-item focusable');
+      best.setAttribute('data-k', 'best');
+      var bt = el('span', 'picker-text');
+      bt.appendChild(el('span', 'picker-label', 'Best match'));
+      bt.appendChild(el('span', 'picker-sub', 'Tries the first few files and keeps the first that fits this video\'s length'));
+      best.appendChild(bt);
+      best.addEventListener('click', function () { bestMatch(items); });
+      list.appendChild(best);
+    }
     items.forEach(function (it) {
       var b = el('button', 'picker-item subs-item focusable');
       b.appendChild(el('span', 'subs-lang', it.lang));
@@ -548,19 +631,82 @@
     });
   }
 
+  function videoLength() {
+    var c = MF.player && MF.player.context && MF.player.context();
+    return c ? Number(c.duration) || 0 : 0;
+  }
+
+  function useFile(ctx, it, parsed, v) {
+    var scale = v.kind === 'stretch' ? v.k : 1;
+    var note = noteFor(v);
+    apply(ctx, parsed, it.name, it.lang, 0, scale, note);
+    remember(ctx, { name: it.name, lang: it.lang, text: parsed.text, offset: 0, scale: scale });
+    MF.ui.toast(note ? note : 'Subtitles on: ' + it.lang);
+    closePanel(true);
+  }
+
   function choose(it) {
     var ctx = cur;
     if (!ctx) return;
     fillResults([], 'Downloading...');
     download(it, ctx).then(function (parsed) {
       if (cur !== ctx) return;
-      apply(ctx, parsed, it.name, it.lang, 0);
-      remember(ctx, { name: it.name, lang: it.lang, text: parsed.text, offset: 0 });
-      MF.ui.toast('Subtitles on: ' + it.lang);
-      closePanel(true);
+      useFile(ctx, it, parsed, verdict(parsed.cues, videoLength()));
     }, function (err) {
       fillResults([], err.message || 'Download failed');
     });
+  }
+
+  // Tries the first few results in order and keeps the first whose length fits the video. At most four downloads, because SubDL
+  // limits downloads per day.
+  function bestMatch(items) {
+    var ctx = cur;
+    if (!ctx || !items.length) return;
+    var token = ++searchToken;
+    var tries = items.slice(0, 4);
+    var D = videoLength();
+    function attempt(n) {
+      if (token !== searchToken || cur !== ctx || !panelOpen) return;
+      if (n >= tries.length) {
+        fillResults(items, 'None of the first ' + tries.length + ' files fit this video\'s length. Pick one from the list.');
+        return;
+      }
+      fillResults([], 'Trying ' + (n + 1) + ' of ' + tries.length + '...');
+      download(tries[n], ctx).then(function (parsed) {
+        if (token !== searchToken || cur !== ctx) return;
+        var v = verdict(parsed.cues, D);
+        if (v.kind === 'ok' || v.kind === 'stretch') useFile(ctx, tries[n], parsed, v); else attempt(n + 1);
+      }, function () { attempt(n + 1); });
+    }
+    attempt(0);
+  }
+
+  // Makes the line that is nearest to this moment start right now.
+  function syncToLine() {
+    var ctx = MF.player && MF.player.context && MF.player.context();
+    var t = ctx ? clockTime(ctx) : null;
+    if (t === null || !track.cues.length) return;
+    var off = lineOffset(track.cues, t, track.offset);
+    if (off === null) { MF.ui.toast('No subtitle line is close to this moment'); return; }
+    track.offset = off;
+    if (cur) remember(cur, { name: track.name, lang: track.lang, text: track.text, offset: track.offset, scale: track.scale });
+    lastShown = undefined;
+    tick();
+    MF.ui.toast('Subtitles synced to this line');
+    renderPanel(true);
+  }
+
+  function toggleStretch() {
+    if (!track.base.length) return;
+    var v = verdict(track.base, videoLength());
+    var k = track.scale === 1 ? (v.kind === 'stretch' ? v.k : 1) : 1;
+    track.scale = k;
+    track.cues = scaleCues(track.base, k);
+    track.note = k === 1 ? '' : noteFor({ kind: 'stretch' });
+    if (cur) remember(cur, { name: track.name, lang: track.lang, text: track.text, offset: track.offset, scale: track.scale });
+    lastShown = undefined;
+    tick();
+    renderPanel(true);
   }
 
   // ---------- panel / menu open & close ----------
@@ -628,7 +774,7 @@
       var saved = readAll()[titleKey(ctx)];
       if (saved && saved.text) {
         var cues = parseCues(saved.text);
-        if (cues.length) apply(ctx, { text: saved.text, cues: cues }, saved.name, saved.lang, saved.offset || 0);
+        if (cues.length) apply(ctx, { text: saved.text, cues: cues }, saved.name, saved.lang, saved.offset || 0, saved.scale || 1, saved.scale && saved.scale !== 1 ? noteFor({ kind: 'stretch' }) : '');
       }
     },
 
@@ -659,6 +805,8 @@
 
     // for tests
     _parse: parseCues,
+    _verdict: verdict,
+    _lineOffset: lineOffset,
     _find: findCue
   };
 })();

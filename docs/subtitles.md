@@ -38,6 +38,22 @@ For episodes, SubDL often only has a zip containing a whole season. CineFlix han
   names such as `S01E03`, `1x03`, `[3.10]`, `Episode 3` and `03 - Title`.
 - If a pack has no file for your episode, you get a message to try another result, and a wrong episode is never loaded.
 
+## Timing: checking a file against the video
+
+Releases of one episode differ in length (another cut, or a frame rate of 23.976 against 25), so a file can be several percent off
+however it is nudged. When the video's real length is known (10 minutes or more), CineFlix compares it with the file's last line:
+
+- A file that outlasts the video is stretched by a standard frame-rate ratio (0.999, 0.96 or 0.95904) when one fits. The panel says so
+  and offers "Undo stretch".
+- A file far too long, or under 45% of a video of 20 minutes or more, is flagged and "Try another" is suggested.
+- **Best match** in the panel tries the first four results and keeps the first whose length fits (at most four downloads, because
+  SubDL limits downloads per day).
+- **Sync to this line** moves the delay so the subtitle line nearest to this moment (within 10 s) starts right now.
+- When the TMDB number finds no file made for the episode, the show's name is searched too and the results are merged.
+
+Matching by length is a check, not a measurement of the sound: a file with the right length can still be a few seconds off, which
+the delay buttons and Sync to this line are for.
+
 ## Details
 
 - Search: `GET https://api.subdl.com/api/v1/subtitles` with the TMDB id, `type`, and for series `season_number` and `episode_number`.

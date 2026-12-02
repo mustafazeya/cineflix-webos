@@ -1069,7 +1069,8 @@
     context: function () {
       if (!state) return null;
       return { type: state.custom ? 'video' : state.type, custom: !!state.custom, id: state.id, season: state.season, episode: state.episode, title: state.title || '',
-        mode: state.mode === 'page' ? 'page' : 'native', currentTime: video ? video.currentTime : 0 };
+        mode: state.mode === 'page' ? 'page' : 'native', currentTime: video ? video.currentTime : 0,
+        duration: state.mode === 'page' ? (state.pageDur || 0) : (video && isFinite(video.duration) ? video.duration : 0) };
     },
     onKey: onKey,
 
