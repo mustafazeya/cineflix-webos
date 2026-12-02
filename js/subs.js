@@ -331,22 +331,25 @@
     keys.slice(12).forEach(function (k) { delete all[k]; });
     writeAll(all);
   }
-  // A series whose subtitles were switched on keeps them on for its other episodes (until they are turned off for it).
+  // Subtitles come on by themselves for every movie and series (until turned off for that title; for a series, off covers all its episodes).
   var SHOW_STORE = 'mfc.subs.shows';
-  function showKey(ctx) { return isTv(ctx) && !ctx.custom ? ctx.type + ':' + ctx.id : ''; }
+  function showKey(ctx) { return !ctx.custom ? ctx.type + ':' + ctx.id : ''; }
   function showWanted(ctx) {
     var k = showKey(ctx);
     if (!k) return false;
-    try { return !!(JSON.parse(localStorage.getItem(SHOW_STORE)) || {})[k]; } catch (e) { return false; }
+    var all = {};
+    try { all = JSON.parse(localStorage.getItem(SHOW_STORE)) || {}; } catch (e) { all = {}; }
+    // On unless the viewer turned subtitles off for this movie or series.
+    return all[k] === undefined || all[k] > 0;
   }
   function setShowWanted(ctx, on) {
     var k = showKey(ctx);
     if (!k) return;
     var all = {};
     try { all = JSON.parse(localStorage.getItem(SHOW_STORE)) || {}; } catch (e) { all = {}; }
-    if (on) all[k] = Date.now(); else delete all[k];
-    var keys = Object.keys(all).sort(function (a, b) { return all[b] - all[a]; });
-    keys.slice(30).forEach(function (x) { delete all[x]; });
+    all[k] = on ? Date.now() : -Date.now();
+    var keys = Object.keys(all).sort(function (a, b) { return Math.abs(all[b]) - Math.abs(all[a]); });
+    keys.slice(200).forEach(function (x) { delete all[x]; });
     try { localStorage.setItem(SHOW_STORE, JSON.stringify(all)); } catch (e) { /* storage full */ }
   }
   function forget(ctx) {

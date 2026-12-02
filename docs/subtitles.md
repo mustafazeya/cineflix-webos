@@ -45,8 +45,9 @@ order (at most four downloads, because SubDL limits downloads per day) and keeps
 the first one that can be read is used anyway, and Auto sync (below) may still put it right. With subtitles on, the panel shows
 Language, Turn off, -0.5s and +0.5s, the file in use and the other files to choose from, in case the timing is not right.
 
-Subtitles stay on across a series: once switched on for a series, each of its other episodes picks the best file by itself when it opens
-(with the panel closed, after the video's length is known), unless the episode already has a saved choice. "Turn off" ends this for the series.
+Subtitles come on by themselves for every movie and series (not saved links or MEGA files): when the video opens, with no key press, a saved
+choice for it is restored, otherwise the best file is picked as above with the panel closed, once the video's length is known. "Turn off" ends
+this for that movie, or for the whole series. It needs the SubDL key.
 
 A file is checked against the video's real length (when it is 10 minutes or more):
 
