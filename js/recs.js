@@ -79,7 +79,62 @@
         });
       }).then(function () { return next(n + 1); }, function () { return next(n + 1); });
     }
-    return next(0);
+    return next(0).then(function (list) {
+      return peopleRows(cands, skip, used).then(function (more) { return list.concat(more); }, function () { return list; });
+    });
+  }
+
+  // "Because you liked <Name>" rows: the director (or creator) and top-billed actors of the titles the profile liked or watched. People
+  // who come up in more than one of them go first. Not for kids profiles (their rows only use titles that passed the kids filter).
+  var MAX_PEOPLE_ROWS = 2;
+
+  function peopleOf(d) {
+    var out = [];
+    ((d.credits && d.credits.crew) || []).filter(function (c) { return c.job === 'Director'; }).slice(0, 1).forEach(function (c) { out.push({ id: c.id, name: c.name }); });
+    (d.created_by || []).slice(0, 1).forEach(function (c) { out.push({ id: c.id, name: c.name }); });
+    ((d.credits && d.credits.cast) || []).slice(0, 3).forEach(function (c) { out.push({ id: c.id, name: c.name }); });
+    return out;
+  }
+
+  function peopleRows(cands, skip, used) {
+    if (MF.kids.active()) return Promise.resolve([]);
+    return Promise.all(cands.slice(0, 4).map(function (src) {
+      return MF.tmdb.details(src.type, src.id).then(peopleOf, function () { return []; });
+    })).then(function (lists) {
+      var seen = {};
+      var order = [];
+      lists.forEach(function (list, n) {
+        list.forEach(function (p) {
+          if (!seen[p.id]) { seen[p.id] = { id: p.id, name: p.name, count: 0, first: n }; order.push(seen[p.id]); }
+          seen[p.id].count++;
+        });
+      });
+      order.sort(function (a, b) { return (b.count - a.count) || (a.first - b.first); });
+      var out = [];
+      function next(i) {
+        if (out.length >= MAX_PEOPLE_ROWS || i >= order.length || i >= 6) return Promise.resolve(out);
+        var person = order[i];
+        return Promise.all([
+          MF.tmdb.discover('movie', { with_people: person.id, 'vote_count.gte': 100 }).then(function (d) { return d.results || []; }, function () { return []; }),
+          MF.tmdb.personCredits(person.id, 'tv').then(function (d) {
+            return (d.cast || []).concat(d.crew || []).filter(function (r) { return r.vote_count >= 50 && r.poster_path; }).map(function (r) { r.media_type = 'tv'; return r; });
+          }, function () { return []; })
+        ]).then(function (got) {
+          var dup = {};
+          var items = got[0].concat(got[1]).filter(function (r) {
+            var k = key(r.media_type, r.id);
+            if (dup[k]) return false;
+            dup[k] = true;
+            return !skip(r, { type: '', id: 0 });
+          }).sort(function (a, b) { return (b.popularity || 0) - (a.popularity || 0); }).slice(0, ROW_LIMIT);
+          if (items.length >= MIN_ITEMS) {
+            items.forEach(function (r) { used[key(r.media_type, r.id)] = true; });
+            out.push({ label: 'Because you liked ' + person.name, items: items, source: { type: 'person', id: person.id } });
+          }
+        }).then(function () { return next(i + 1); });
+      }
+      return next(0);
+    });
   }
 
   MF.recs = { rows: rows };

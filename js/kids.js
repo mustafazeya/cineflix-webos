@@ -16,7 +16,7 @@
   // Genres that are ruled out before any certification lookup, so a search does not need a request per result.
   var BLOCKED_GENRES = { movie: [27, 53, 10752], tv: [80, 10768, 10766, 10764, 10763] };
   // Screens that can show adult catalog content or lead out of the profile.
-  var RESTRICTED = ['explore', 'videos', 'video-edit', 'mega-browse', 'settings', 'account', 'signin', 'profiles', 'profile-edit', 'avatars'];
+  var RESTRICTED = ['explore', 'streaming', 'videos', 'video-edit', 'mega-browse', 'settings', 'account', 'signin', 'profiles', 'profile-edit', 'avatars'];
   var MESSAGE = 'Not available on this profile';
 
   var known = {};          // "type:id" -> { rank, adult, genres }

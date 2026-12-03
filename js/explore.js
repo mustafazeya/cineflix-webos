@@ -24,7 +24,7 @@
   })();
 
   function defaults() {
-    return { type: 'movie', sort: 'popular', genre: null, year: '', person: null, rating: '' };
+    return { type: 'movie', sort: 'popular', genre: null, year: '', person: null, rating: '', provider: null };
   }
 
   var filters = defaults();
@@ -64,6 +64,11 @@
     p['vote_count.gte'] = f.sort === 'top' ? topFloor : (f.person ? 0 : (f.sort === 'new' ? 10 : 50));
     if (f.genre) p.with_genres = f.genre.id;
     if (f.rating) p['vote_average.gte'] = f.rating;
+    if (f.provider) {
+      p.with_watch_providers = f.provider.id;
+      p.watch_region = MF.tmdb.region();
+      p.with_watch_monetization_types = MF.tmdb.STREAM_TYPES;
+    }
     var r = yearRange(f.year);
     if (r) { p[dateKey + '.gte'] = r[0]; p[dateKey + '.lte'] = r[1]; }
     if (f.sort === 'new' && (!r || r[1] > today())) p[dateKey + '.lte'] = today();
@@ -123,7 +128,15 @@
 
   function anyFilter() {
     var f = filters;
-    return f.sort !== 'popular' || f.genre || f.year || f.person || f.rating;
+    return f.sort !== 'popular' || f.genre || f.year || f.person || f.rating || f.provider;
+  }
+
+  // The filter bar wraps onto a second line when many filters are on, so the summary and the results start below whatever height it has.
+  function layout() {
+    var bar = $('explore-bar');
+    var below = bar.offsetTop + bar.offsetHeight;
+    $('explore-summary').style.top = (below + 20) + 'px';
+    $('explore-results').style.top = (below + 58) + 'px';
   }
 
   function renderBar() {
@@ -176,6 +189,18 @@
       });
     }, true);
 
+    chip('provider', f.provider ? f.provider.name : 'Streaming on', !!f.provider, function () {
+      MF.tmdb.providers(f.type).then(function (list) {
+        var opts = [{ v: '', l: 'Any service', active: !f.provider }].concat(list.map(function (pr) {
+          return { v: pr.provider_id, l: pr.provider_name, active: !!f.provider && f.provider.id === pr.provider_id, data: { id: pr.provider_id, name: pr.provider_name } };
+        }));
+        openPicker('Streaming on', opts, function (o) {
+          f.provider = o.data || null;
+          apply('provider');
+        });
+      });
+    }, true);
+
     chip('person', f.person ? f.person.name : 'Any actor', !!f.person, openActorPicker, true);
 
     chip('rating', (f.rating ? 'Rating ' + labelOf(RATINGS, f.rating) : 'Any rating'), !!f.rating, function () {
@@ -203,6 +228,10 @@
       var clear = $('explore-bar').querySelector('[data-filter="clear"]');
       clear.insertBefore(MF.iconEl('close', 'ico-lead'), clear.firstChild);
     }
+    layout();
+    // Chip widths settle once the font is loaded.
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
+    setTimeout(layout, 400);
   }
 
   function summary() {
@@ -211,6 +240,7 @@
     if (f.genre) parts.push(f.genre.name);
     if (f.year) parts.push(labelOf(YEARS, f.year));
     if (f.person) parts.push('with ' + f.person.name);
+    if (f.provider) parts.push('on ' + f.provider.name);
     if (f.rating) parts.push('rated ' + labelOf(RATINGS, f.rating));
     if (MF.settings.hideWatched !== false) parts.push('watched hidden');
     return parts.join('  \u00B7  ');

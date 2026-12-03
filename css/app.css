@@ -465,6 +465,61 @@ body.pointer-mode .row:hover .strip-arrow.off { display: none; }
 .details-credit { font-size: 20px; color: var(--dim); }
 .season-bar { padding-top: 10px; padding-bottom: 10px; }
 
+/* -- Streaming services ------------------------ */
+
+.service-tile {
+  flex: 0 0 auto;
+  width: 200px;
+  height: 200px;
+  margin-right: 22px;
+  padding: 26px 16px 14px;
+  border-radius: 16px;
+  background: #1b1b1b;
+  text-align: center;
+  color: var(--text2);
+}
+.service-logo { display: block; width: 104px; height: 104px; margin: 0 auto 14px; border-radius: 24px; object-fit: cover; background: #262626; }
+.service-name { font-size: 21px; font-weight: 600; line-height: 1.2; max-height: 52px; overflow: hidden; }
+.service-tile.focused { background: #fff; color: #000; }
+.row-services .strip { padding-top: 14px; padding-bottom: 14px; }
+
+/* -- Collections ------------------------------- */
+
+.row-collection { padding: 6px var(--left) 22px; }
+.collection-banner {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  width: 1320px;
+  height: 200px;
+  padding: 26px 34px;
+  border-radius: 14px;
+  overflow: hidden;
+  text-align: left;
+  color: var(--text);
+  background: #1b1b1b center / cover no-repeat;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
+  transition: transform .18s var(--ease), box-shadow .18s;
+}
+.collection-banner::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: linear-gradient(to right, rgba(11, 11, 11, .92) 12%, rgba(11, 11, 11, .45) 60%, rgba(11, 11, 11, .2) 100%);
+}
+.collection-banner > * { position: relative; }
+.collection-banner-kicker { font-size: 18px; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); margin-bottom: 6px; }
+.collection-banner-name { font-size: 40px; font-weight: 800; letter-spacing: -.02em; margin-bottom: 6px; }
+.collection-banner-meta { font-size: 20px; color: var(--text2); }
+.collection-banner-go { flex: 0 0 auto; padding: 12px 26px; border-radius: 999px; background: rgba(255, 255, 255, .16); font-size: 21px; font-weight: 600; }
+.collection-banner.focused { transform: scale(1.02); box-shadow: 0 0 0 4px #fff, 0 16px 40px rgba(0, 0, 0, .7); }
+.collection-banner.focused .collection-banner-go { background: #fff; color: #000; }
+.row-collection-films .strip { padding-top: 14px; }
+.card.is-current { box-shadow: 0 0 0 3px rgba(255, 255, 255, .55); }
+.collection-empty { padding-left: var(--left); font-size: 22px; }
+.search-results .row-collections .row-title { display: block; margin-bottom: 8px; padding-left: 0; }
+
 .row-cast .strip { padding-top: 14px; }
 .person {
   flex: 0 0 auto;
@@ -1222,6 +1277,7 @@ body.pointer-mode .row:hover .strip-arrow.off { display: none; }
 /* -- Kids profiles and PIN ------------------------------ */
 
 body.kids-mode .tab[data-route="explore"],
+body.kids-mode .tab[data-route="streaming"],
 body.kids-mode .tab[data-route="videos"],
 body.kids-mode .tab[data-route="settings"] { display: none; }
 

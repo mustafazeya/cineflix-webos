@@ -17,8 +17,145 @@
   // Genre rows alternate between poster and wide cards for visual rhythm.
   function genreRows(type, genres) {
     return genres.map(function (g, i) {
-      return { label: g[1], style: i % 2 ? 'land' : 'poster', load: function () { return MF.tmdb.discover(type, { with_genres: g[0] }); } };
+      return { label: g[1], style: i % 2 ? 'land' : 'poster', lazy: !MF.kids.active(), load: function () { return MF.tmdb.discover(type, { with_genres: g[0] }); } };
     });
+  }
+
+  // ---- Catalog rows built from TMDB discover (adult profiles only; kids keep their own rows) ----
+
+  function countryName() {
+    var r = MF.tmdb.region();
+    try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(r) || r; } catch (e) { return r; }
+  }
+
+  function discoverRow(type, label, params, style) {
+    return { label: label, style: style, lazy: true, load: function () { return MF.tmdb.discover(type, params); } };
+  }
+
+  function acclaimedRow(type) {
+    return discoverRow(type, 'Critically Acclaimed', { sort_by: 'vote_average.desc', 'vote_average.gte': 8, 'vote_count.gte': type === 'movie' ? 5000 : 1000 }, 'land');
+  }
+  function favouritesRow(type) {
+    return discoverRow(type, 'Fan Favourites', { sort_by: 'vote_count.desc', 'vote_average.gte': 7 });
+  }
+  function gemsRow(type) {
+    return discoverRow(type, 'Hidden Gems', { sort_by: 'vote_average.desc', 'vote_average.gte': 7.5, 'vote_count.gte': 300, 'vote_count.lte': 2500 }, 'land');
+  }
+
+  function decadeRow(type, from, label, style) {
+    var key = type === 'movie' ? 'primary_release_date' : 'first_air_date';
+    var params = { sort_by: 'popularity.desc', 'vote_count.gte': type === 'movie' ? 500 : 200 };
+    params[key + '.gte'] = from + '-01-01';
+    params[key + '.lte'] = (from + 9) + '-12-31';
+    return discoverRow(type, label, params, style);
+  }
+  var DECADES = [[2010, 'The 2010s'], [2000, 'The 2000s'], [1990, 'The 90s'], [1980, 'The 80s'], [1970, 'The 70s']];
+
+  // Mood and theme rows: the keyword is looked up by name, a name TMDB does not know drops its row.
+  var MOODS = [['Time Travel', 'time travel'], ['Heist', 'heist'], ['Based on a True Story', 'based on true story'], ['Feel-Good', 'feel-good'],
+    ['Dystopian Future', 'dystopia'], ['Mind-Bending', 'mind-bending'], ['Revenge', 'revenge'], ['Survival', 'survival'],
+    ['Coming of Age', 'coming of age'], ['Whodunit', 'whodunit']];
+
+  function moodRow(type, mood, style) {
+    return {
+      label: mood[0], style: style, lazy: true,
+      load: function () {
+        return MF.tmdb.keywordId(mood[1]).then(function (id) {
+          return id ? MF.tmdb.discover(type, { with_keywords: id, 'vote_count.gte': type === 'movie' ? 100 : 50 }) : { results: [] };
+        });
+      }
+    };
+  }
+  function moodRows(type, only) {
+    return MOODS.filter(function (m) { return !only || only.indexOf(m[0]) >= 0; }).map(function (m, i) { return moodRow(type, m, i % 2 ? 'land' : 'poster'); });
+  }
+
+  function top10RegionRow(type) {
+    return { label: 'Top 10 in ' + countryName(), style: 'top10', load: function () { return MF.tmdb.topInRegion(type); } };
+  }
+
+  // "Popular on <service>" rows for the services TMDB lists in the region, in a fixed order of well-known ones (at most `limit`).
+  var PROVIDER_GROUPS = [['Netflix', [8]], ['Prime Video', [119, 9]], ['Disney+', [337]], ['Apple TV+', [350]], ['Max', [1899, 384]],
+    ['Hulu', [15]], ['Paramount+', [531]], ['Peacock', [386]]];
+
+  function providerRows(type, limit) {
+    return {
+      expand: function () {
+        return MF.tmdb.providers(type).then(function (list) {
+          var have = {};
+          list.forEach(function (p) { have[p.provider_id] = true; });
+          var out = [];
+          PROVIDER_GROUPS.forEach(function (g) {
+            var id = g[1].filter(function (x) { return have[x]; })[0];
+            if (!id || out.length >= limit) return;
+            out.push({
+              label: 'Popular on ' + g[0], style: out.length % 2 ? 'land' : 'poster', lazy: true,
+              load: function () {
+                return MF.tmdb.discover(type, { with_watch_providers: id, watch_region: MF.tmdb.region(), with_watch_monetization_types: MF.tmdb.STREAM_TYPES, 'vote_count.gte': 50 });
+              }
+            });
+          });
+          return out;
+        });
+      }
+    };
+  }
+
+  // Streaming services whose name matches what was typed in Search ("prime", "amazon", "netflix", "disney"...).
+  var SERVICE_WORDS = { 'Prime Video': ['prime', 'amazon'], 'Max': ['hbo', 'max'], 'Disney+': ['disney'], 'Apple TV+': ['apple'] };
+  function matchingServices(q, list) {
+    q = q.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (q.length < 3) return [];
+    return orderedServices(list).filter(function (sv) {
+      var words = (SERVICE_WORDS[sv.name] || []).concat(sv.name.toLowerCase().replace(/[^a-z0-9]/g, ''));
+      return words.some(function (w) { return w.indexOf(q) === 0 || (w.length >= 3 && q.indexOf(w) === 0) || (q.length >= 4 && w.indexOf(q) >= 0); });
+    }).slice(0, 6);
+  }
+
+  // The Streaming tab: a row of service tiles, then Movies and Shows rows for the best known services of the region.
+  function orderedServices(list) {
+    var have = {};
+    list.forEach(function (p) { have[p.provider_id] = p; });
+    var out = [];
+    var used = {};
+    PROVIDER_GROUPS.forEach(function (g) {
+      // Every id of a known service is taken out of the plain list, so "Amazon Video" (rent and buy) does not sit next to Prime Video.
+      g[1].forEach(function (x) { used[x] = true; });
+      var id = g[1].filter(function (x) { return have[x]; })[0];
+      if (!id) return;
+      out.push({ id: id, name: g[0], logo: have[id].logo_path, main: true });
+    });
+    list.forEach(function (p) {
+      if (out.length >= 30 || used[p.provider_id]) return;
+      out.push({ id: p.provider_id, name: p.provider_name, logo: p.logo_path });
+    });
+    return out;
+  }
+
+  function serviceRows() {
+    return {
+      expand: function () {
+        return MF.tmdb.providers('movie').then(function (list) {
+          var out = [];
+          orderedServices(list).filter(function (sv) { return sv.main; }).slice(0, 6).forEach(function (sv) {
+            ['movie', 'tv'].forEach(function (type) {
+              out.push({
+                label: sv.name + (type === 'movie' ? ' Movies' : ' Shows'), style: out.length % 2 ? 'land' : 'poster', lazy: true,
+                kicker: 'ON ' + sv.name.toUpperCase(), hero: out.length === 0,
+                load: function () {
+                  return MF.tmdb.discover(type, { with_watch_providers: sv.id, watch_region: MF.tmdb.region(), with_watch_monetization_types: MF.tmdb.STREAM_TYPES, 'vote_count.gte': 50 });
+                }
+              });
+            });
+          });
+          return out;
+        });
+      }
+    };
+  }
+
+  function openService(sv, type) {
+    go('explore', { type: type || 'movie', provider: { id: sv.id, name: sv.name } }, { push: true });
   }
 
   // style: 'top10' (ranked posters), 'land' (16:9 backdrops) or 'poster' (default)
@@ -29,6 +166,7 @@
         { label: 'Continue Watching', kind: 'continue' },
         { label: 'Recently Added to Your Library', kind: 'server' },
         { label: 'Top 10 Today', style: 'top10', load: function () { return MF.tmdb.trending('all', 'day'); }, hero: true },
+        top10RegionRow('movie'),
         { label: 'New Releases', style: 'land', load: function () { return MF.tmdb.list('movie', 'now_playing'); } },
         { kind: 'because' },
         { label: 'Popular Movies', load: function () { return MF.tmdb.list('movie', 'popular'); } },
@@ -36,6 +174,12 @@
         { label: 'New Episodes This Week', load: function () { return MF.tmdb.list('tv', 'on_the_air'); } },
         { label: 'Top Rated Movies', style: 'land', load: function () { return MF.tmdb.list('movie', 'top_rated'); } },
         { label: 'Top Rated TV Shows', load: function () { return MF.tmdb.list('tv', 'top_rated'); } },
+        providerRows('movie', 2),
+        acclaimedRow('movie'),
+        gemsRow('movie'),
+        moodRow('movie', MOODS[0]),
+        moodRow('movie', MOODS[2], 'land'),
+        decadeRow('movie', 1990, 'The 90s'),
         { label: 'Coming Soon', style: 'land', load: function () { return MF.tmdb.list('movie', 'upcoming'); } }
       ].concat(genreRows('movie', MOVIE_GENRES.slice(0, 5)));
     },
@@ -43,21 +187,35 @@
       return [
         { label: 'Movies on Your Server', kind: 'server', type: 'movie' },
         { label: 'Top 10 Movies Today', style: 'top10', load: function () { return MF.tmdb.trending('movie', 'day'); }, hero: true },
+        top10RegionRow('movie'),
         { label: 'In Theaters Now', style: 'land', load: function () { return MF.tmdb.list('movie', 'now_playing'); } },
         { label: 'Popular', load: function () { return MF.tmdb.list('movie', 'popular'); } },
         { label: 'Top Rated', style: 'land', load: function () { return MF.tmdb.list('movie', 'top_rated'); } },
+        providerRows('movie', 5),
+        acclaimedRow('movie'),
+        favouritesRow('movie'),
+        gemsRow('movie')
+      ].concat(moodRows('movie'), DECADES.map(function (d, i) { return decadeRow('movie', d[0], d[1], i % 2 ? 'land' : 'poster'); }), [
         { label: 'Coming Soon', load: function () { return MF.tmdb.list('movie', 'upcoming'); } }
-      ].concat(genreRows('movie', MOVIE_GENRES));
+      ], genreRows('movie', MOVIE_GENRES));
+    },
+    streaming: function () {
+      return [{ label: 'Streaming Services', kind: 'services' }, serviceRows()];
     },
     tv: function () {
       return [
         { label: 'Shows on Your Server', kind: 'server', type: 'tv' },
         { label: 'Top 10 Shows Today', style: 'top10', load: function () { return MF.tmdb.trending('tv', 'day'); }, hero: true },
+        top10RegionRow('tv'),
         { label: 'Airing Today', style: 'land', load: function () { return MF.tmdb.list('tv', 'airing_today'); } },
         { label: 'New Episodes This Week', load: function () { return MF.tmdb.list('tv', 'on_the_air'); } },
         { label: 'Popular', style: 'land', load: function () { return MF.tmdb.list('tv', 'popular'); } },
-        { label: 'Top Rated', load: function () { return MF.tmdb.list('tv', 'top_rated'); } }
-      ].concat(genreRows('tv', TV_GENRES));
+        { label: 'Top Rated', load: function () { return MF.tmdb.list('tv', 'top_rated'); } },
+        providerRows('tv', 5),
+        acclaimedRow('tv'),
+        favouritesRow('tv'),
+        gemsRow('tv')
+      ].concat(moodRows('tv'), DECADES.map(function (d, i) { return decadeRow('tv', d[0], d[1], i % 2 ? 'land' : 'poster'); }), genreRows('tv', TV_GENRES));
     }
   };
 
@@ -110,15 +268,15 @@
 
   // ------------------------- Router -------------------------
 
-  var TABS = ['home', 'movies', 'tv', 'explore', 'mylist', 'watched', 'videos', 'search', 'settings', 'account'];
+  var TABS = ['home', 'movies', 'tv', 'streaming', 'explore', 'mylist', 'watched', 'videos', 'search', 'settings', 'account'];
   var SCREEN_FOR = {
     explore: 'explore',
-    home: 'browse', movies: 'browse', tv: 'browse', mylist: 'browse', watched: 'browse',
-    search: 'search', settings: 'settings', details: 'details', player: 'player', trailer: 'trailer',
+    home: 'browse', movies: 'browse', tv: 'browse', streaming: 'browse', mylist: 'browse', watched: 'browse',
+    search: 'search', settings: 'settings', details: 'details', collection: 'collection', player: 'player', trailer: 'trailer',
     account: 'account', profiles: 'profiles', signin: 'signin', 'profile-edit': 'profile-edit', avatars: 'avatars',
     videos: 'videos', 'video-edit': 'video-edit', 'mega-browse': 'mega'
   };
-  var NO_NAV = { details: 1, player: 1, trailer: 1, profiles: 1, signin: 1, 'profile-edit': 1, avatars: 1, 'video-edit': 1, 'mega-browse': 1 };
+  var NO_NAV = { details: 1, collection: 1, player: 1, trailer: 1, profiles: 1, signin: 1, 'profile-edit': 1, avatars: 1, 'video-edit': 1, 'mega-browse': 1 };
 
   var stack = [];
   var stale = {};
@@ -264,10 +422,22 @@
         return { results: list.filter(Boolean) };
       });
     }
+    if (def.kind === 'services') {
+      return MF.tmdb.providers('movie').then(function (list) { return { services: orderedServices(list) }; });
+    }
     return def.load();
   }
 
   function cardsFor(def, data) {
+    if (def.kind === 'services') {
+      return data.services.map(function (sv) {
+        var card = el('button', 'card service-tile focusable');
+        card.appendChild(ui.lazyImg(MF.tmdb.img(sv.logo, 'w185'), 'service-logo'));
+        card.appendChild(el('div', 'service-name', sv.name));
+        card.addEventListener('click', function () { openService(sv); });
+        return card;
+      });
+    }
     if (def.kind === 'continue') {
       return data.map(function (p) {
         var item = { id: p.id, media_type: p.type, backdrop_path: p.backdrop_path, title: p.title, overview: '' };
@@ -417,6 +587,46 @@
     }
 
     var loads = [];
+
+    // One row: a placeholder now, the row when its data arrives. A lazy row only loads when it is about to scroll into view,
+    // so opening a tab with many rows does not send all of their requests at once.
+    function mountRow(parent, def) {
+      var slot = ui.skeletonRow(def.style);
+      parent.appendChild(slot);
+      function start() {
+        return loadRow(def).then(function (data) {
+          var cards = cardsFor(def, data);
+          if (!cards.length) { slot.remove(); return; }
+          var row = ui.row(def.label, cards, 'row-' + (def.kind === 'services' ? 'services' : (def.style || 'poster')));
+          slot.parentNode.replaceChild(row, slot);
+          hideSplash();
+          if (def.hero && !view.heroSet && data.results && data.results[0]) {
+            view.heroSet = true;
+            ui.setHero(data.results[0], def.style === 'top10' ? '#1 TODAY' : (def.kicker || 'TRENDING'));
+          }
+          // Until the user presses a key, keep focus on the first card of the top-most loaded row.
+          var active = top();
+          if (active && active.route === route && MF.nav.lastInputAt <= view.renderedAt) {
+            MF.nav.focusFirst('#rows .browse-view[data-route="' + route + '"] .card');
+          }
+        }, function (err) {
+          slot.remove();
+          hideSplash();
+          if (def.hero) ui.toast(err.message, 5000);
+        }).then(function () {}, function () {});
+      }
+      if (def.lazy && window.IntersectionObserver) {
+        var io = new IntersectionObserver(function (entries) {
+          if (!entries.some(function (e) { return e.isIntersecting; })) return;
+          io.disconnect();
+          start();
+        }, { root: $('rows'), rootMargin: '0px 0px 900px 0px' });
+        io.observe(slot);
+        return null;
+      }
+      return start();
+    }
+
     rowsFor(route).forEach(function (def) {
       if (def.kind === 'continue') {
         view.continueHolder = el('div', 'continue-holder');
@@ -429,28 +639,15 @@
         container.appendChild(view.becauseHolder);
         return;
       }
-      var slot = ui.skeletonRow(def.style);
-      container.appendChild(slot);
-      loads.push(loadRow(def).then(function (data) {
-        var cards = cardsFor(def, data);
-        if (!cards.length) { slot.remove(); return; }
-        var row = ui.row(def.label, cards, 'row-' + (def.style || 'poster'));
-        slot.parentNode.replaceChild(row, slot);
-        hideSplash();
-        if (def.hero && !view.heroSet && data.results && data.results[0]) {
-          view.heroSet = true;
-          ui.setHero(data.results[0], def.style === 'top10' ? '#1 TODAY' : 'TRENDING');
-        }
-        // Until the user presses a key, keep focus on the first card of the top-most loaded row.
-        var active = top();
-        if (active && active.route === route && MF.nav.lastInputAt <= view.renderedAt) {
-          MF.nav.focusFirst('#rows .browse-view[data-route="' + route + '"] .card');
-        }
-      }, function (err) {
-        slot.remove();
-        hideSplash();
-        if (def.hero) ui.toast(err.message, 5000);
-      }).then(function () {}, function () {}));
+      if (def.expand) {
+        // Rows that depend on an answer from TMDB (the streaming services of the region) fill a holder when it arrives.
+        var holder = el('div', 'expand-holder');
+        container.appendChild(holder);
+        def.expand().then(function (defs) { defs.forEach(function (d) { mountRow(holder, d); }); }, function () {});
+        return;
+      }
+      var started = mountRow(container, def);
+      if (started) loads.push(started);
     });
     if (view.becauseHolder) {
       Promise.all(loads).then(function () { stale.because = false; renderBecause(view); });
@@ -901,6 +1098,11 @@
           }), 'row-cast'));
         }
 
+        // The collection the movie belongs to (a film series): a banner and the other films, above "More Like This".
+        var collSlot = el('div', 'collection-slot');
+        root.appendChild(collSlot);
+        if (d.media_type === 'movie' && d.belongs_to_collection && d.belongs_to_collection.id) fillCollectionSection(root, d, collSlot);
+
         var recs = (d.recommendations && d.recommendations.results || []).filter(function (r) { return r.poster_path; });
         MF.kids.filterItems(recs).then(function (list) {
           if (root._data !== d || !list.length) return;
@@ -925,6 +1127,113 @@
         root.innerHTML = '';
         root.classList.add('reveal');
         ui.message(root, err.blocked ? MF.kids.MESSAGE : 'Could not load this title', err.blocked ? 'This title is not suitable for this profile.' : err.message, { label: 'Go back', onClick: back });
+        if (top() === entry) MF.nav.focusFirst();
+      });
+    }
+  };
+
+  // ------------------------- Collections -------------------------
+
+  function collectionYears(parts) {
+    var years = parts.map(function (r) { return (r.release_date || '').slice(0, 4); }).filter(Boolean);
+    if (!years.length) return '';
+    return years[0] === years[years.length - 1] ? years[0] : years[0] + '\u2013' + years[years.length - 1];
+  }
+
+  // On a movie's page: the collection banner and a row with the collection's films in release order.
+  function fillCollectionSection(root, d, slot) {
+    var ref = d.belongs_to_collection;
+    MF.tmdb.collection(ref.id).then(function (c) {
+      return MF.kids.filterItems(c.parts).then(function (parts) { return { c: c, parts: parts }; });
+    }).then(function (res) {
+      if (root._data !== d || res.parts.length < 2) return;
+      var c = res.c;
+      var banner = el('button', 'collection-banner focusable');
+      var img = c.backdrop_path || ref.backdrop_path || d.backdrop_path;
+      if (img) banner.style.backgroundImage = 'url("' + MF.tmdb.img(img, 'w780') + '")';
+      var text = el('div', 'collection-banner-text');
+      text.appendChild(el('div', 'collection-banner-kicker', 'Part of the'));
+      text.appendChild(el('div', 'collection-banner-name', c.name || ref.name));
+      text.appendChild(el('div', 'collection-banner-meta', [res.parts.length + ' movies', collectionYears(res.parts)].filter(Boolean).join('  \u00B7  ')));
+      banner.appendChild(text);
+      banner.appendChild(el('span', 'collection-banner-go', 'View collection'));
+      banner.addEventListener('click', function () { go('collection', { id: c.id, name: c.name }, { push: true }); });
+      var section = el('section', 'row row-collection');
+      section.appendChild(banner);
+      var cards = res.parts.map(function (r) {
+        var card = ui.posterCard(r, r.id === d.id ? function () { ui.toast('You are on this movie'); } : openItem);
+        if (r.id === d.id) card.classList.add('is-current');
+        return card;
+      });
+      slot.appendChild(section);
+      slot.appendChild(ui.row(c.name || ref.name, cards, 'row-collection-films'));
+    }, function () { /* the page works without it */ });
+  }
+
+  screens.collection = {
+    leave: function () {},
+    enter: function (entry, restoreFocus) {
+      var root = $('collection');
+      var p = entry.params;
+      if (restoreFocus && root._key === String(p.id)) { restore(entry, '#collection .btn-play'); return; }
+      root._key = String(p.id);
+      root._ready = false;
+      root.innerHTML = '';
+      root.scrollTop = 0;
+      root.classList.remove('reveal');
+      $('collection-bg').classList.remove('show');
+      MF.tmdb.collection(p.id).then(function (c) {
+        return MF.kids.filterItems(c.parts).then(function (parts) { return Object.assign({}, c, { parts: parts }); });
+      }).then(function (c) {
+        if (root._key !== String(p.id)) return;
+        root._ready = true;
+        root.innerHTML = '';
+        var img = c.backdrop_path || (c.parts[0] && c.parts[0].backdrop_path);
+        if (img) $('collection-bg').style.backgroundImage = 'url("' + MF.tmdb.img(img, 'w1280') + '")';
+        $('collection-bg').classList.add('show');
+        root.offsetWidth;
+        root.classList.add('reveal');
+
+        var head = el('div', 'details-head');
+        head.appendChild(el('div', 'details-kicker', 'COLLECTION'));
+        head.appendChild(el('h1', 'details-title', c.name || p.name || ''));
+        head.appendChild(el('div', 'details-meta', [c.parts.length + (c.parts.length === 1 ? ' movie' : ' movies'), collectionYears(c.parts)].filter(Boolean).join('  \u00B7  ')));
+        if (c.overview) head.appendChild(el('p', 'details-overview', c.overview));
+        var actions = el('div', 'details-actions');
+        // The next released film not watched yet (the first when all are watched).
+        var today = new Date().toISOString().slice(0, 10);
+        var released = c.parts.filter(function (r) { return r.release_date && r.release_date <= today; });
+        var next = released.filter(function (r) { return !MF.store.isWatched('movie', r.id); })[0] || released[0] || c.parts[0];
+        if (next) {
+          var started = c.parts.some(function (r) { return MF.store.isWatched('movie', r.id) || MF.store.getResumable('movie', r.id); });
+          var play = el('button', 'btn btn-primary btn-play focusable');
+          play.innerHTML = MF.icon('play') + '&nbsp; ' + (started ? 'Continue with ' : 'Start with ') + ui.title(next);
+          play.addEventListener('click', function () { openItem(next); });
+          actions.appendChild(play);
+        }
+        head.appendChild(actions);
+        root.appendChild(head);
+        if (!c.parts.length) {
+          root.appendChild(el('div', 'muted collection-empty', 'No movies to show.'));
+          return;
+        }
+        root.appendChild(ui.row('Movies', c.parts.map(function (r, i) {
+          var progress = MF.store.getProgress('movie', r.id);
+          return ui.wideCard({
+            item: r,
+            title: (i + 1) + '. ' + ui.title(r),
+            subtitle: [ui.year(r), r.vote_average ? '\u2605 ' + ui.rating(r) : ''].filter(Boolean).join('  \u00B7  '),
+            image: MF.tmdb.img(r.backdrop_path || r.poster_path, 'w780'),
+            progress: progress && !progress.finished && progress.duration ? progress.position / progress.duration : 0,
+            onSelect: function () { openItem(r); }
+          });
+        }), 'row-wide row-grid row-collection-films'));
+        if (top() === entry) MF.nav.focusFirst('#collection .btn-play');
+      }, function (err) {
+        if (root._key !== String(p.id)) return;
+        root._ready = true;
+        root.innerHTML = '';
+        ui.message(root, 'Could not load this collection', err.message, { label: 'Go back', onClick: back });
         if (top() === entry) MF.nav.focusFirst();
       });
     }
@@ -1047,10 +1356,36 @@
       }, function () {});
       return;
     }
+    var found = MF.kids.active() ? Promise.resolve([]) : MF.tmdb.searchCollections(q);
+    var services = MF.kids.active() ? Promise.resolve([]) : MF.tmdb.providers('movie').then(function (list) { return matchingServices(q, list); });
     MF.tmdb.search(q).then(function (data) {
       if (q !== lastQuery) return;
       var results = data.results || [];
       showSearchResults(results.length ? 'Results for "' + q + '"' : 'No results for "' + q + '"', results, focusResults);
+      services.then(function (svs) {
+        if (q !== lastQuery || !svs.length) return;
+        var out = $('search-results');
+        var row = ui.row('Streaming services', svs.map(function (sv) {
+          var card = el('button', 'card service-tile focusable');
+          card.appendChild(ui.lazyImg(MF.tmdb.img(sv.logo, 'w185'), 'service-logo'));
+          card.appendChild(el('div', 'service-name', sv.name));
+          card.addEventListener('click', function () { openService(sv); });
+          return card;
+        }), 'row-services row-collections');
+        out.insertBefore(row, out.firstChild);
+        if (focusResults) MF.nav.focusFirst('#search-results .card');
+      });
+      found.then(function (cols) {
+        if (q !== lastQuery || !cols.length) return;
+        var out = $('search-results');
+        var row = ui.row('Collections', cols.slice(0, 12).map(function (cl) {
+          return ui.posterCard(cl, function (item) { go('collection', { id: item.id, name: item.name }, { push: true }); });
+        }), 'row-grid row-collections');
+        // A collection that is what was typed comes first, otherwise it follows the titles.
+        var close = MF.fuzzy.similarity(q, cols[0].name || '') >= 0.8;
+        if (close && out.firstChild) out.insertBefore(row, out.firstChild); else out.appendChild(row);
+        if (close && focusResults) MF.nav.focusFirst('#search-results .card');
+      });
     }, function (err) {
       showSearchResults('Search failed: ' + err.message, [], false);
     });

@@ -134,7 +134,7 @@
     },
 
     details: function (type, id) {
-      var extra = type === 'movie' ? 'credits,videos,recommendations,release_dates' : 'credits,videos,recommendations,content_ratings';
+      var extra = (type === 'movie' ? 'credits,videos,recommendations,release_dates' : 'credits,videos,recommendations,content_ratings');
       return request('/' + type + '/' + id, { append_to_response: extra }).then(function (d) {
         d.media_type = type;
         MF.kids.verify(type, d);
@@ -194,6 +194,72 @@
 
     genres: function (type) {
       return request('/genre/' + type + '/list').then(function (d) { return d.genres || []; });
+    },
+
+    // A movie collection (for example a film series): its name, overview, images and movies in release order, the undated ones last.
+    collection: function (id) {
+      return request('/collection/' + id).then(function (d) {
+        var parts = (d.parts || []).filter(function (r) { return r.poster_path || r.backdrop_path; });
+        parts.forEach(function (r) { r.media_type = 'movie'; });
+        parts.sort(function (a, b) {
+          if (!a.release_date !== !b.release_date) return a.release_date ? -1 : 1;
+          return String(a.release_date || '').localeCompare(String(b.release_date || '')) || (a.id - b.id);
+        });
+        return Object.assign({}, d, { parts: parts });
+      });
+    },
+
+    // Collections whose name matches the text, for the search screen. Never fails: no collections is a normal answer.
+    searchCollections: function (query) {
+      return request('/search/collection', { query: query, include_adult: false }).then(function (d) {
+        return (d.results || []).filter(function (r) { return r.poster_path; }).map(function (r) {
+          return Object.assign({}, r, { media_type: 'collection', title: r.name });
+        });
+      }, function () { return []; });
+    },
+
+    // Only streaming subscriptions and free or ad-supported services, never rent or buy.
+    STREAM_TYPES: 'flatrate|free|ads',
+
+    region: function () { return String(MF.settings.region || 'US').toUpperCase(); },
+
+    // Streaming services available in the region for movies or TV, best known first. [] when TMDB has none or fails.
+    providers: function (type) {
+      return request('/watch/providers/' + type, { watch_region: MF.tmdb.region() }).then(function (d) {
+        return (d.results || []).slice().sort(function (a, b) {
+          var pa = (a.display_priorities && a.display_priorities[MF.tmdb.region()]);
+          var pb = (b.display_priorities && b.display_priorities[MF.tmdb.region()]);
+          return (pa === undefined ? 999 : pa) - (pb === undefined ? 999 : pb);
+        });
+      }, function () { return []; });
+    },
+
+    // TMDB's id for a keyword (like "time travel"), found by name and kept on this TV for 30 days. 0 when there is none.
+    keywordId: function (name) {
+      var KEY = 'mfc.keywords';
+      var all = {};
+      try { all = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { all = {}; }
+      var hit = all[name];
+      if (hit && Date.now() - hit.at < 30 * 86400000) return Promise.resolve(hit.id);
+      return request('/search/keyword', { query: name }).then(function (d) {
+        var list = d.results || [];
+        var exact = list.filter(function (k) { return String(k.name).toLowerCase() === name.toLowerCase(); })[0] || list[0];
+        var id = exact ? exact.id : 0;
+        if (id) {
+          all[name] = { id: id, at: Date.now() };
+          try { localStorage.setItem(KEY, JSON.stringify(all)); } catch (e) { /* kept for this session only */ }
+        }
+        return id;
+      }, function () { return 0; });
+    },
+
+    // What is popular in the user's region: movies by TMDB's regional list, series among those on streaming services there.
+    topInRegion: function (type) {
+      var r = MF.tmdb.region();
+      var req = type === 'movie'
+        ? request('/movie/popular', { region: r })
+        : request('/discover/tv', { watch_region: r, with_watch_monetization_types: 'flatrate|free|ads', sort_by: 'popularity.desc' });
+      return req.then(tag(type)).then(playable).then(safe());
     },
 
     searchPerson: function (query) {

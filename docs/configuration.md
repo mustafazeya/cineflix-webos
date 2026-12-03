@@ -13,7 +13,7 @@ Settings come from three layers, from lowest to highest priority:
 |---|---|---|---|
 | `tmdbKey` | TMDB API key or read access token | empty | v3 API key or v4 read access token from [themoviedb.org](https://www.themoviedb.org/settings/api). Required |
 | `language` | Language | `en-US` | TMDB language for titles and descriptions |
-| `region` | Region | empty | Region for release dates and certifications, for example `US` |
+| `region` | Region | empty | Region for release dates, certifications, streaming availability and the "Top 10 in your country" row, for example `US` (`US` when empty) |
 | `streamBase` | Stream URL | empty | Plays `{url}/movie/{tmdbId}` and `{url}/tv/{tmdbId}/{season}/{episode}` |
 | `streamType` | What the Stream URL returns | `auto` | `auto`, `page` (a web page with its own player) or `video` (MP4 or HLS) |
 | `serverBase` | Catalog server URL | empty | Optional. Defaults to the Stream URL |
