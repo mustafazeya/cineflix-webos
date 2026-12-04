@@ -1126,7 +1126,7 @@
         root._ready = true;
         root.innerHTML = '';
         root.classList.add('reveal');
-        ui.message(root, err.blocked ? MF.kids.MESSAGE : 'Could not load this title', err.blocked ? 'This title is not suitable for this profile.' : err.message, { label: 'Go back', onClick: back });
+        ui.message(root, err.blocked ? MF.kids.MESSAGE : (err.unavailable ? 'Not available' : 'Could not load this title'), err.blocked ? 'This title is not suitable for this profile.' : err.message, { label: 'Go back', onClick: back });
         if (top() === entry) MF.nav.focusFirst();
       });
     }
@@ -1324,9 +1324,11 @@
   screens.player = {
     enter: function (entry, restoreFocus) {
       if (!restoreFocus) MF.player.open(entry.params);
+      MF.preview.release();
     },
     leave: function () {
       MF.player.close();
+      MF.preview.warm();
       markContinue();
     }
   };

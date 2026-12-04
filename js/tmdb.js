@@ -13,7 +13,8 @@
     if (!s.tmdbKey) return Promise.reject(new Error('Add your TMDB key in Settings'));
 
     params = Object.assign({ language: s.language }, params || {});
-    if (MF.kids.active()) params.include_adult = false;
+    // Adult titles are never shown, on any profile.
+    params.include_adult = false;
     var headers = { Accept: 'application/json' };
     // v4 read access tokens are long JWTs; v3 keys are 32 hex chars.
     if (s.tmdbKey.length > 40) headers.Authorization = 'Bearer ' + s.tmdbKey;
@@ -46,9 +47,18 @@
     };
   }
 
+  // Titles that say what they are (and are not well known): erotic, porn, xxx, softcore, hentai, milf and similar words.
+  var EROTIC_TITLE = /\b(erotic|erotica|softcore|hentai|porn|porno|pornstar|xxx|milf|milfs|milfed|nympho|gangbang|bdsm|blowjob|creampie)\b/i;
+  function eroticTitle(r) {
+    return (r.vote_count || 0) < 1000 && EROTIC_TITLE.test((r.title || r.name || '') + ' ' + (r.original_title || r.original_name || ''));
+  }
+
+  // Also used for what is saved on this device (My List, Watched, Continue Watching): such titles are hidden, not deleted.
+  MF.hiddenTitle = function (r) { return !!r && (!!r.adult || eroticTitle(r)); };
+
   function playable(data) {
     data.results = (data.results || []).filter(function (r) {
-      return (r.media_type === 'movie' || r.media_type === 'tv') && (r.poster_path || r.backdrop_path);
+      return (r.media_type === 'movie' || r.media_type === 'tv') && (r.poster_path || r.backdrop_path) && !r.adult && !eroticTitle(r);
     });
     return data;
   }
@@ -58,9 +68,63 @@
     return function (data) { return MF.kids.filterResults(data, opts); };
   }
 
+  // ---- Erotic and softcore titles ----
+  // TMDB flags real porn as adult, but softcore and erotic films are mostly not flagged. They are kept out by their keywords: discover
+  // lists exclude those keywords, and search results, recommendations, collections and title pages are checked title by title.
+  var EROTIC = ['softcore', 'erotic movie', 'erotica', 'sexploitation', 'softcore porn', 'erotic thriller', 'erotic drama', 'gay softcore'];
+  var eroticReady = '';
+  var eroticLoad = null;
+  var eroticSeen = {};      // "type:id" -> promise of true when the title has one of those keywords
+
+  // "id|id|..." for without_keywords. A first request that cannot wait for the lookup goes without it.
+  function eroticParam() {
+    if (eroticReady) return Promise.resolve(eroticReady);
+    if (!eroticLoad) {
+      eroticLoad = Promise.all(EROTIC.map(function (n) { return MF.tmdb.keywordId(n, true); })).then(function (ids) {
+        eroticReady = ids.filter(Boolean).join('|');
+        return eroticReady;
+      }, function () { eroticLoad = null; return ''; });
+    }
+    return Promise.race([eroticLoad, new Promise(function (r) { setTimeout(function () { r(''); }, 1500); })]);
+  }
+
+  function hasEroticKeyword(list) {
+    return (list || []).some(function (k) { return EROTIC.indexOf(String(k.name).toLowerCase()) >= 0; });
+  }
+
+  function isErotic(type, id) {
+    var k = type + ':' + id;
+    if (!eroticSeen[k]) {
+      eroticSeen[k] = request('/' + type + '/' + id + '/keywords').then(function (d) {
+        return hasEroticKeyword(d.keywords || d.results);
+      }, function () { return false; });
+    }
+    return eroticSeen[k];
+  }
+
+  // Keeps the titles without those keywords, in order, checking six at a time.
+  function cleanList(list, type) {
+    list = (list || []).filter(function (r) { return !r.adult && !eroticTitle(r); });
+    var out = new Array(list.length);
+    var next = 0;
+    function worker() {
+      if (next >= list.length) return Promise.resolve();
+      var i = next++;
+      var r = list[i];
+      return isErotic(r.media_type || type, r.id).then(function (bad) { out[i] = !bad; }).then(worker);
+    }
+    var workers = [];
+    for (var w = 0; w < 6; w++) workers.push(worker());
+    return Promise.all(workers).then(function () { return list.filter(function (r, i) { return out[i]; }); });
+  }
+
+  function cleanData(data) {
+    return cleanList(data.results).then(function (list) { return Object.assign({}, data, { results: list }); });
+  }
+
   // Popular and top rated titles, kept on the TV for a week. Searching them locally finds titles that were typed with a slip
   // TMDB's own search cannot read (it only matches words that start exactly as typed).
-  var POOL_KEY = 'mfc.titles';
+  var POOL_KEY = 'mfc.titles2';
   var POOL_DAYS = 7;
   var POOL_PAGES = 15;
   var poolPromise = null;
@@ -87,7 +151,7 @@
       ['popular', 'top_rated'].forEach(function (kind) {
         for (var page = 1; page <= POOL_PAGES; page++) {
           jobs.push(request('/' + type + '/' + kind, { page: page }).then(function (d) {
-            return (d.results || []).filter(function (r) { return r.poster_path || r.backdrop_path; }).map(function (r) { return slimTitle(r, this); }, type);
+            return (d.results || []).filter(function (r) { return (r.poster_path || r.backdrop_path) && !r.adult && !eroticTitle(r); }).map(function (r) { return slimTitle(r, this); }, type);
           }.bind(null), function () { return []; }));
         }
       });
@@ -130,13 +194,21 @@
     discover: function (type, params) {
       var p = MF.kids.params(type, Object.assign({ sort_by: 'popularity.desc', 'vote_count.gte': 50 }, params));
       // Movie discover already applies the certification limit for kids; TV discover cannot, so TV is checked title by title.
-      return request('/discover/' + type, p).then(tag(type)).then(playable).then(safe({ trusted: type === 'movie' }));
+      return eroticParam().then(function (without) {
+        if (without) p.without_keywords = without;
+        return request('/discover/' + type, p);
+      }).then(tag(type)).then(playable).then(safe({ trusted: type === 'movie' }));
     },
 
     details: function (type, id) {
-      var extra = (type === 'movie' ? 'credits,videos,recommendations,release_dates' : 'credits,videos,recommendations,content_ratings');
+      var extra = (type === 'movie' ? 'credits,videos,recommendations,release_dates' : 'credits,videos,recommendations,content_ratings') + ',keywords';
       return request('/' + type + '/' + id, { append_to_response: extra }).then(function (d) {
         d.media_type = type;
+        if (d.adult || hasEroticKeyword(d.keywords && (d.keywords.keywords || d.keywords.results))) {
+          var err = new Error('This title is not available.');
+          err.unavailable = true;
+          throw err;
+        }
         MF.kids.verify(type, d);
         if (d.recommendations) tag(type)(d.recommendations);
         return d;
@@ -156,7 +228,7 @@
     // Titles like this one: TMDB recommendations, topped up with similar titles when there are few.
     related: function (type, id) {
       function load(kind) {
-        return request('/' + type + '/' + id + '/' + kind).then(tag(type)).then(playable).then(safe()).then(function (d) { return d.results; }, function () { return []; });
+        return request('/' + type + '/' + id + '/' + kind).then(tag(type)).then(playable).then(safe()).then(cleanData).then(function (d) { return d.results; }, function () { return []; });
       }
       return load('recommendations').then(function (list) {
         if (list.length >= 8) return list;
@@ -205,7 +277,7 @@
           if (!a.release_date !== !b.release_date) return a.release_date ? -1 : 1;
           return String(a.release_date || '').localeCompare(String(b.release_date || '')) || (a.id - b.id);
         });
-        return Object.assign({}, d, { parts: parts });
+        return cleanList(parts, 'movie').then(function (clean) { return Object.assign({}, d, { parts: clean }); });
       });
     },
 
@@ -235,7 +307,7 @@
     },
 
     // TMDB's id for a keyword (like "time travel"), found by name and kept on this TV for 30 days. 0 when there is none.
-    keywordId: function (name) {
+    keywordId: function (name, exact) {
       var KEY = 'mfc.keywords';
       var all = {};
       try { all = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { all = {}; }
@@ -243,8 +315,8 @@
       if (hit && Date.now() - hit.at < 30 * 86400000) return Promise.resolve(hit.id);
       return request('/search/keyword', { query: name }).then(function (d) {
         var list = d.results || [];
-        var exact = list.filter(function (k) { return String(k.name).toLowerCase() === name.toLowerCase(); })[0] || list[0];
-        var id = exact ? exact.id : 0;
+        var match = list.filter(function (k) { return String(k.name).toLowerCase() === name.toLowerCase(); })[0] || (exact ? null : list[0]);
+        var id = match ? match.id : 0;
         if (id) {
           all[name] = { id: id, at: Date.now() };
           try { localStorage.setItem(KEY, JSON.stringify(all)); } catch (e) { /* kept for this session only */ }
@@ -258,7 +330,11 @@
       var r = MF.tmdb.region();
       var req = type === 'movie'
         ? request('/movie/popular', { region: r })
-        : request('/discover/tv', { watch_region: r, with_watch_monetization_types: 'flatrate|free|ads', sort_by: 'popularity.desc' });
+        : eroticParam().then(function (without) {
+          var q = { watch_region: r, with_watch_monetization_types: 'flatrate|free|ads', sort_by: 'popularity.desc' };
+          if (without) q.without_keywords = without;
+          return request('/discover/tv', q);
+        });
       return req.then(tag(type)).then(playable).then(safe());
     },
 
@@ -277,7 +353,7 @@
     search: function (query) {
       var F = MF.fuzzy;
       function find(q) {
-        return request('/search/multi', { query: q, include_adult: false }).then(playable).then(safe());
+        return request('/search/multi', { query: q, include_adult: false }).then(playable).then(safe()).then(cleanData);
       }
       function best(r) {
         var names = [r.title || r.name, r.original_title || r.original_name].filter(Boolean);
@@ -309,13 +385,14 @@
           all = all.filter(function (r) { return r._match >= 0.6; });
           if (!all.length) return data;
           all.sort(function (a, b) { return (b._match - a._match) || ((b.popularity || 0) - (a.popularity || 0)); });
-          return Object.assign({}, data, { results: all.slice(0, 40) });
+          // The saved popular titles were not checked yet (the others were), and results are cut to 40 only after the check.
+          return cleanList(all.slice(0, 60)).then(function (clean) { return Object.assign({}, data, { results: clean.slice(0, 40) }); });
         });
       });
     },
 
     // Loads the title list in the background (once a week), so the first misspelt search is as quick as the rest.
-    warmTitles: function () { loadPool().catch(function () { /* tried again with the first search that needs it */ }); },
+    warmTitles: function () { eroticParam(); loadPool().catch(function () { /* tried again with the first search that needs it */ }); },
 
     ping: function () {
       return request('/configuration');

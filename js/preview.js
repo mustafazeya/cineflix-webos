@@ -194,6 +194,12 @@
       }, opts.delay == null ? 500 : opts.delay);
     },
 
+    // The player page is not needed while a video plays: it is removed (a TV with little memory feels it) and loads again when needed.
+    release: function () {
+      MF.preview.stop();
+      dropEngine();
+    },
+
     stop: function () {
       clearTimers();
       token++;

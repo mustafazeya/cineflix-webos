@@ -107,7 +107,7 @@
     continueWatching: function () {
       var all = read(KEYS.progress, {});
       return Object.keys(all).map(function (k) { return all[k]; })
-        .filter(function (e) { return e.position > 30 || e.type === 'tv' || !e.duration; })
+        .filter(function (e) { return (e.position > 30 || e.type === 'tv' || !e.duration) && !(MF.hiddenTitle && MF.hiddenTitle(e)); })
         .sort(function (a, b) { return b.updatedAt - a.updatedAt; })
         .slice(0, 20);
     },
@@ -129,7 +129,7 @@
     },
 
     myList: function () {
-      return read(KEYS.mylist, []);
+      return read(KEYS.mylist, []).filter(function (i) { return !(MF.hiddenTitle && MF.hiddenTitle(i)); });
     },
 
     inMyList: function (type, id) {
@@ -146,6 +146,7 @@
     watchedList: function () {
       var all = read(KEYS.watched, {});
       return Object.keys(all).map(function (k) { return all[k]; })
+        .filter(function (i) { return !(MF.hiddenTitle && MF.hiddenTitle(i)); })
         .sort(function (a, b) { return b.watchedAt - a.watchedAt; });
     },
 
